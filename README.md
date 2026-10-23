@@ -488,6 +488,52 @@ committed so a fresh clone carries the last measurement.
 
 ---
 
+## Dependency security
+
+```bash
+npm run audit        # audits both packages
+npm run audit:fix    # applies non-breaking fixes to both
+```
+
+**Do not run `npm audit` or `npm audit fix` from the repository root.** The root
+`package.json` only wraps the two real packages and deliberately has no lockfile, so npm
+fails there with `ENOLOCK`. The scripts above delegate to `backend/` and `frontend/`, where
+the lockfiles live.
+
+### Current state
+
+**Backend: 0 vulnerabilities.** Express and its `qs` / `proxy-addr` dependencies are
+patched. These matter because the API is the internet-facing surface.
+
+**Frontend: 7 remaining (5 high, 2 moderate), all build-time only.** Every one lives in
+Tailwind 3's dependency tree — `braces`, `micromatch`, `chokidar`,
+`postcss-selector-parser`. Verified consequences:
+
+- They are **devDependencies**. The browser receives only React, Recharts and application
+  code; grepping the built bundle for every flagged package name returns zero matches.
+- **A deployed instance is unaffected.** The build runs once at deploy time and Render then
+  serves static files; none of this code is present at runtime.
+- The advisories are denial-of-service in glob and selector parsing, reachable only by
+  feeding hostile input to your own build.
+
+**`braces@3.0.3` is the newest published version and is still flagged**, so there is no
+patch to pin and `overrides` cannot help. The only route to zero is **Tailwind 4**, which
+replaced that engine entirely — a breaking migration (`@tailwind` directives become
+`@import`, config moves into CSS, the PostCSS plugin is renamed). That is a deliberate
+piece of work, not a security patch.
+
+**Never run `npm audit fix --force` here.** It would bump Tailwind 3 → 4 silently and the
+entire stylesheet would stop compiling.
+
+### Build toolchain
+
+`vite` 8 and `@vitejs/plugin-react` 6 (upgraded from 5 and 4). This cleared the only two
+advisories with a real exploit path — the `vite` and `esbuild` dev-server issues, where a
+malicious page could reach `localhost:5173` while `npm run dev` was running. Vite 8 uses
+rolldown, which also cut build time roughly in half.
+
+---
+
 ## Accounts & security
 
 - Passwords hashed with **scrypt** (`N=16384, r=8, p=1`) from node's crypto module —

@@ -12,6 +12,8 @@
     "seed": "npm --prefix backend run seed",
     "build": "npm --prefix frontend run build",
     "render-build": "npm --prefix backend ci --omit=dev && npm --prefix frontend ci --include=dev && npm --prefix frontend run build",
-    "render-start": "npm --prefix backend start"
+    "render-start": "npm --prefix backend start",
+    "audit": "npm --prefix backend audit && npm --prefix frontend audit",
+    "audit:fix": "npm --prefix backend audit fix && npm --prefix frontend audit fix"
   }
 }
