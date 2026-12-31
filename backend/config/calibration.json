@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-31T03:21:25.091Z",
+  "generatedAt": "2026-12-31T03:32:21.437Z",
   "horizon": "POSITION",
   "universeSize": 52,
   "decisionsSampled": 52,
@@ -118,15 +118,15 @@
     "medianStrategyTotalPct": 286.6,
     "medianBuyHoldTotalPct": 1142.7,
     "medianCagr": {
-      "strategy": 10.03,
+      "strategy": 9.21,
       "buyHold": 15.7
     },
     "medianMaxDrawdown": {
-      "strategy": 55.66,
+      "strategy": 56.35,
       "buyHold": 66.37
     },
     "namesWithShallowerDrawdown": 42,
-    "namesWithHigherCagr": 7,
+    "namesWithHigherCagr": 6,
     "survivorshipBias": "The universe is today's large caps, which by construction survived. Buy-and-hold is flattered; the comparison is directional, not precise."
   }
 }

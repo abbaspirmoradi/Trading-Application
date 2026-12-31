@@ -140,7 +140,7 @@ export function buildCaveats({ meta, consensus, agentResults, dataSources, direc
     caveats.push({
       code: 'STRATEGY_VS_BUY_AND_HOLD', severity: SEV.HIGH, appliesTo: 'system',
       title: `Over ${sv.period?.from?.slice(0, 4)}–${sv.period?.to?.slice(0, 4)}, the primary rule beat buy-and-hold on ${sv.tickersBeatingBuyAndHold} of ${sv.tickersCompared} names`,
-      detail: `Median CAGR ${sv.medianCagr.strategy}% vs ${sv.medianCagr.buyHold}% for simply holding; median max drawdown ${sv.medianMaxDrawdown.strategy}% vs ${sv.medianMaxDrawdown.buyHold}%. The per-trade edge is statistically real (${sv.trades.toLocaleString('en-US')} trades, 95% CI [${sv.bootstrapCi95?.[0]}%, ${sv.bootstrapCi95?.[1]}%]) but it reduces drawdown rather than adding return. ${sv.survivorshipBias}`,
+      detail: `Median CAGR ${sv.medianCagr.strategy}% vs ${sv.medianCagr.buyHold}% for simply holding; median max drawdown ${sv.medianMaxDrawdown.strategy}% vs ${sv.medianMaxDrawdown.buyHold}%. ${tradeOff(sv)} The per-trade edge is statistically real (${sv.trades.toLocaleString('en-US')} trades, 95% CI [${sv.bootstrapCi95?.[0]}%, ${sv.bootstrapCi95?.[1]}%]), but that is a statement about individual trades, not about the strategy as a way to hold capital. ${sv.survivorshipBias}`,
     });
   }
 
@@ -156,3 +156,33 @@ export function buildCaveats({ meta, consensus, agentResults, dataSources, direc
 }
 
 const short = (id) => id.replace('_Agent', '').replace(/_/g, ' ');
+
+/**
+ * States the return-for-drawdown exchange in proportional terms, because the
+ * raw pair of numbers reads as a favourable trade when it usually is not:
+ * giving up 41% of the return to remove 15% of the drawdown is value
+ * destroying, however reasonable "lower drawdown" sounds.
+ */
+function tradeOff(sv) {
+  const sc = sv.medianCagr?.strategy;
+  const bc = sv.medianCagr?.buyHold;
+  const sd = sv.medianMaxDrawdown?.strategy;
+  const bd = sv.medianMaxDrawdown?.buyHold;
+  if (![sc, bc, sd, bd].every(Number.isFinite) || bc <= 0 || bd <= 0) return '';
+
+  const returnGivenUp = ((bc - sc) / bc) * 100;
+  const drawdownRemoved = ((bd - sd) / bd) * 100;
+  const stratRatio = sd > 0 ? sc / sd : 0;
+  const holdRatio = bd > 0 ? bc / bd : 0;
+
+  if (returnGivenUp <= 0) {
+    return `It earns more than holding while drawing down ${drawdownRemoved > 0 ? `${drawdownRemoved.toFixed(0)}% less` : 'more'}.`;
+  }
+  if (drawdownRemoved <= 0) {
+    return `It gives up ${returnGivenUp.toFixed(0)}% of the return AND draws down further than holding — worse on both counts.`;
+  }
+  const verdict = stratRatio >= holdRatio
+    ? 'a better return per unit of drawdown than holding'
+    : 'a WORSE return per unit of drawdown than holding';
+  return `That exchange is ${returnGivenUp.toFixed(0)}% of the return surrendered to remove ${drawdownRemoved.toFixed(0)}% of the drawdown — ${stratRatio.toFixed(3)} vs ${holdRatio.toFixed(3)} return per point of drawdown, ${verdict}.`;
+}

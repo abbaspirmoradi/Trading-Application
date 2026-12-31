@@ -494,20 +494,28 @@ the number on screen, `P(profit)` is now **shrunk toward the historical base rat
 proportion to demonstrated out-of-sample lift** — a model with no skill shows exactly the
 base rate, and the discarded fitted value is displayed struck through beside it.
 
-**The primary rule reduces drawdown; it does not add return.** Pooled across 1,671 trades
-with a buy-and-hold benchmark and a bootstrap that resamples whole tickers:
+**The primary rule is worse than simply holding, on both dimensions.** Pooled across
+1,695 trades with a buy-and-hold benchmark, a bootstrap resampling whole tickers, and gap
+fills modelled (a bar opening beyond a barrier fills at the open):
 
 ```
                      strategy    buy & hold
-median CAGR           10.6%        15.4%
-median max drawdown   55.7%        67.7%     shallower on 43/52 names
-per-trade excess      +1.4%   95% CI [0.3%, 2.5%]   — real, but small
-beat buy-and-hold on  7 / 52 names
+median CAGR            9.21%       15.70%
+median max drawdown   56.35%       66.37%
+return per point of DD  0.163        0.237
+beat buy-and-hold on   4 / 52 names
+per-trade excess       +1.6%   95% CI [0.46%, 2.70%]   — real, but small
 ```
 
-Risk-adjusted (return/vol, Calmar) it is a coin flip against simply holding. Whether
-trading 4–5 points of CAGR for 12–16 points of drawdown is worthwhile is a preference, not
-an edge. This finding is printed on every decision.
+Read the exchange proportionally: **41% of the return surrendered to remove 15% of the
+drawdown.** "Lower drawdown" sounds like a reasonable trade until you price it. Earlier
+calibrations showed this as roughly a tie on risk-adjusted terms; that was an artefact of
+booking every stop at the stop price. With realistic fills, holding wins on both.
+
+The per-trade edge remains statistically real, which is worth stating precisely: the rule
+picks entries slightly better than chance, and then the exit discipline gives that back and
+more. It is a statement about individual trades, not about the strategy as a way to hold
+capital.
 
 **Survivorship bias flatters everything above.** The universe is today's large caps, which
 by construction survived and grew. Buy-and-hold on such names is an unfairly strong
