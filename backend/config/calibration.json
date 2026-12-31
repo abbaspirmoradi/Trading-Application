@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-12T03:53:08.484Z",
+  "generatedAt": "2026-12-31T03:21:25.091Z",
   "horizon": "POSITION",
   "universeSize": 52,
   "decisionsSampled": 52,
@@ -15,41 +15,41 @@
     "correlationMatrix": {
       "Weinstein_Stage_Agent": {
         "Weinstein_Stage_Agent": 1,
-        "Chart_Pattern_Agent": 0.021,
-        "Volume_OrderFlow_Agent": 0.257,
-        "Relative_Strength_Agent": 0.777,
-        "Fractional_Quant_Agent": 0.607,
+        "Chart_Pattern_Agent": -0.166,
+        "Volume_OrderFlow_Agent": 0.198,
+        "Relative_Strength_Agent": 0.848,
+        "Fractional_Quant_Agent": 0.627,
         "Intermarket_Macro_Agent": 0
       },
       "Chart_Pattern_Agent": {
-        "Weinstein_Stage_Agent": 0.021,
+        "Weinstein_Stage_Agent": -0.166,
         "Chart_Pattern_Agent": 1,
-        "Volume_OrderFlow_Agent": 0.137,
-        "Relative_Strength_Agent": 0.189,
-        "Fractional_Quant_Agent": 0.085,
+        "Volume_OrderFlow_Agent": 0.035,
+        "Relative_Strength_Agent": -0.209,
+        "Fractional_Quant_Agent": -0.231,
         "Intermarket_Macro_Agent": 0
       },
       "Volume_OrderFlow_Agent": {
-        "Weinstein_Stage_Agent": 0.257,
-        "Chart_Pattern_Agent": 0.137,
+        "Weinstein_Stage_Agent": 0.198,
+        "Chart_Pattern_Agent": 0.035,
         "Volume_OrderFlow_Agent": 1,
-        "Relative_Strength_Agent": 0.185,
-        "Fractional_Quant_Agent": -0.038,
+        "Relative_Strength_Agent": 0.255,
+        "Fractional_Quant_Agent": 0.201,
         "Intermarket_Macro_Agent": 0
       },
       "Relative_Strength_Agent": {
-        "Weinstein_Stage_Agent": 0.777,
-        "Chart_Pattern_Agent": 0.189,
-        "Volume_OrderFlow_Agent": 0.185,
+        "Weinstein_Stage_Agent": 0.848,
+        "Chart_Pattern_Agent": -0.209,
+        "Volume_OrderFlow_Agent": 0.255,
         "Relative_Strength_Agent": 1,
-        "Fractional_Quant_Agent": 0.57,
+        "Fractional_Quant_Agent": 0.643,
         "Intermarket_Macro_Agent": 0
       },
       "Fractional_Quant_Agent": {
-        "Weinstein_Stage_Agent": 0.607,
-        "Chart_Pattern_Agent": 0.085,
-        "Volume_OrderFlow_Agent": -0.038,
-        "Relative_Strength_Agent": 0.57,
+        "Weinstein_Stage_Agent": 0.627,
+        "Chart_Pattern_Agent": -0.231,
+        "Volume_OrderFlow_Agent": 0.201,
+        "Relative_Strength_Agent": 0.643,
         "Fractional_Quant_Agent": 1,
         "Intermarket_Macro_Agent": 0
       },
@@ -62,69 +62,71 @@
         "Intermarket_Macro_Agent": 1
       }
     },
-    "effectiveOpinionsAllVoters": 3.07,
+    "effectiveOpinionsAllVoters": 2.81,
     "mostRedundantPairs": [
       {
         "a": "Weinstein_Stage_Agent",
         "b": "Relative_Strength_Agent",
-        "r": 0.777
-      },
-      {
-        "a": "Weinstein_Stage_Agent",
-        "b": "Fractional_Quant_Agent",
-        "r": 0.607
+        "r": 0.848
       },
       {
         "a": "Relative_Strength_Agent",
         "b": "Fractional_Quant_Agent",
-        "r": 0.57
+        "r": 0.643
       },
       {
         "a": "Weinstein_Stage_Agent",
-        "b": "Volume_OrderFlow_Agent",
-        "r": 0.257
+        "b": "Fractional_Quant_Agent",
+        "r": 0.627
+      },
+      {
+        "a": "Volume_OrderFlow_Agent",
+        "b": "Relative_Strength_Agent",
+        "r": 0.255
       },
       {
         "a": "Chart_Pattern_Agent",
-        "b": "Relative_Strength_Agent",
-        "r": 0.189
+        "b": "Fractional_Quant_Agent",
+        "r": -0.231
       }
     ]
   },
   "patternDetectionRates": {
-    "Cup with Handle": 0.077,
-    "Double Bottom": 0.692,
-    "Inverse Head & Shoulders": 0.096,
-    "Head & Shoulders Top": 0.135
+    "Cup with Handle": 0.173,
+    "Double Bottom": 0.538,
+    "Head & Shoulders Top": 0.077,
+    "Inverse Head & Shoulders": 0.173,
+    "Cup (no handle yet)": 0.019,
+    "Flat Base / Consolidation": 0.019
   },
   "strategyValidation": {
     "method": "Pooled cross-sectional backtest, fixed triple barrier, buy-and-hold benchmark, bootstrap by ticker",
     "period": {
-      "from": "2007-09-12",
-      "to": "2025-09-10"
+      "from": "2007-12-31",
+      "to": "2025-12-29"
     },
-    "trades": 1671,
-    "winRatePct": 46,
-    "meanExcessPerTradePct": 1.4,
+    "trades": 1695,
+    "winRatePct": 46.3,
+    "meanExcessPerTradePct": 1.53,
     "bootstrapCi95": [
-      0.313,
-      2.539
+      0.456,
+      2.7
     ],
     "perTradeEdgeSignificant": true,
-    "tickersBeatingBuyAndHold": 7,
+    "tickersBeatingBuyAndHold": 4,
     "tickersCompared": 52,
-    "medianStrategyTotalPct": 389.7,
-    "medianBuyHoldTotalPct": 858,
+    "medianStrategyTotalPct": 286.6,
+    "medianBuyHoldTotalPct": 1142.7,
     "medianCagr": {
-      "strategy": 10.62,
-      "buyHold": 15.41
+      "strategy": 10.03,
+      "buyHold": 15.7
     },
     "medianMaxDrawdown": {
-      "strategy": 55.73,
-      "buyHold": 67.69
+      "strategy": 55.66,
+      "buyHold": 66.37
     },
     "namesWithShallowerDrawdown": 42,
-    "namesWithHigherCagr": 6,
+    "namesWithHigherCagr": 7,
     "survivorshipBias": "The universe is today's large caps, which by construction survived. Buy-and-hold is flattered; the comparison is directional, not precise."
   }
 }

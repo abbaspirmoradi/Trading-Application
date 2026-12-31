@@ -101,7 +101,11 @@ const curves = (await mapLimit(SCREENER_UNIVERSE, 5, async (ticker) => {
     const r = px[i] / px[i - 1] - 1;
     bh.push(r);
     if (inPos) {
-      if (bars[i].low <= stop) { inPos = false; strat.push(stop / px[i - 1] - 1); continue; }
+      // Gap fill, same rule as the backtest: a bar opening below the stop
+      // blew through it overnight, so the exit is at the open. Without this
+      // the drawdown curve assumes every stop filled perfectly, which is what
+      // made the strategy's drawdown look better than it is.
+      if (bars[i].low <= stop) { inPos = false; strat.push(Math.min(bars[i].open, stop) / px[i - 1] - 1); continue; }
       strat.push(r);
       if (px[i] >= stop + (BARRIERS.profitAtrMultiple + BARRIERS.stopAtrMultiple) * (a[i] || 0)) inPos = false;
     } else {

@@ -465,7 +465,13 @@ from `config/calibration.json`, which `npm run calibrate` regenerates by running
 system across the universe. The calibration date travels with the caveats, so a stale
 measurement is visible as stale.
 
-### What the calibration found (2007–2025, 52 names, position horizon)
+### What the calibration found
+
+> Figures below were measured before gap fills were modelled in the drawdown
+> curve. Re-run `npm run calibrate` and treat the drawdown advantage in
+> particular as unconfirmed until then — it was computed assuming every stop
+> filled exactly at the stop price, which real data shows is wrong 16% of the
+> time. (2007–2025, 52 names, position horizon)
 
 **The arithmetic is trustworthy.** Heat, R-multiples, correlation, effective bets, sizing
 caps, stop distances — these are measurements of numbers you supplied, covered by 39
