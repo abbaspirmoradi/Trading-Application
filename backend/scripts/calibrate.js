@@ -17,9 +17,9 @@ import { runAnalysis } from '../engine/ManagerOrchestrator.js';
 import { pooledBacktest, EXIT_POLICIES } from '../engine/PooledBacktest.js';
 import { buildMarketContext, getFullHistory } from '../data/marketDataService.js';
 import { AGENT_IDS } from '../agents/index.js';
-import { correlation, mean, stdev } from '../lib/stats.js';
+import { correlation, stdev } from '../lib/stats.js';
 import { closes, sma, atr } from '../lib/indicators.js';
-import { SCREENER_UNIVERSE, BARRIERS, CLUSTERS } from '../config/constants.js';
+import { SCREENER_UNIVERSE, BARRIERS } from '../config/constants.js';
 import { mapLimit } from '../lib/concurrency.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

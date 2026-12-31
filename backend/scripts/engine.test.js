@@ -442,3 +442,107 @@ test('Meta-model: the shown probability never strays further from the base rate 
     }
   }
 });
+
+/* ------------------------- paper trading ------------------------- */
+
+const bar = (date, high, low, close = (high + low) / 2) => ({ date, open: close, high, low, close, volume: 1e6 });
+
+test('Paper: a resting order fills only when price trades through the trigger', async () => {
+  const { advance } = await import('../engine/PaperTrading.js');
+  const trade = { status: 'PENDING', pickedAt: '2026-01-01', triggerPrice: 100, stopPrice: 90, profitTarget: 120 };
+
+  // Five sessions that never reach 100 -> still resting, nothing changes.
+  const below = [1, 2, 3, 4, 5].map((d) => bar(`2026-01-0${d + 1}`, 99, 95));
+  assert.equal(advance(trade, below), null, 'order filled without the trigger being touched');
+
+  // A session that trades through it -> filled at the trigger.
+  const touched = [...below, bar('2026-01-07', 101, 98)];
+  const p = advance(trade, touched);
+  assert.equal(p.status, 'OPEN');
+  assert.equal(p.entryPrice, 100);
+  assert.equal(p.entryDate, '2026-01-07');
+});
+
+test('Paper: a bar spanning both barriers is scored as the stop', async () => {
+  const { advance } = await import('../engine/PaperTrading.js');
+  const trade = { status: 'OPEN', pickedAt: '2026-01-01', entryDate: '2026-01-02', entryPrice: 100, triggerPrice: 100, stopPrice: 90, profitTarget: 120 };
+  const p = advance(trade, [bar('2026-01-02', 100, 100), bar('2026-01-03', 125, 85)]);
+  assert.equal(p.barrierHit, 'STOP', 'optimistic tie-breaking would flatter the ledger');
+  assert.equal(p.exitPrice, 90);
+  assert.equal(p.returnPct, -10);
+  assert.equal(p.rMultiple, -1);
+});
+
+test('Paper: target exit computes return and R correctly', async () => {
+  const { advance } = await import('../engine/PaperTrading.js');
+  const trade = { status: 'OPEN', pickedAt: '2026-01-01', entryDate: '2026-01-02', entryPrice: 100, triggerPrice: 100, stopPrice: 90, profitTarget: 120 };
+  const p = advance(trade, [bar('2026-01-02', 100, 100), bar('2026-01-03', 121, 110)]);
+  assert.equal(p.barrierHit, 'TARGET');
+  assert.equal(p.returnPct, 20);
+  assert.equal(p.rMultiple, 2); // 20 gain over 10 risk
+});
+
+test('Paper: an order that never triggers expires UNFILLED, not break-even', async () => {
+  const { advance, PENDING_EXPIRY_DAYS } = await import('../engine/PaperTrading.js');
+  const trade = { status: 'PENDING', pickedAt: '2026-01-01', triggerPrice: 100, stopPrice: 90, profitTarget: 120 };
+  const bars = Array.from({ length: PENDING_EXPIRY_DAYS }, (_, i) => bar(`2026-02-${String(i + 1).padStart(2, '0')}`, 99, 95));
+  const p = advance(trade, bars);
+  assert.equal(p.status, 'CLOSED');
+  assert.equal(p.barrierHit, 'UNFILLED');
+});
+
+test('Paper: an open position hits the time barrier at the configured horizon', async () => {
+  const { advance } = await import('../engine/PaperTrading.js');
+  const trade = { status: 'OPEN', pickedAt: '2026-01-01', entryDate: '2026-01-02', entryPrice: 100, triggerPrice: 100, stopPrice: 90, profitTarget: 1000 };
+  // Enough quiet sessions to run out the clock without touching either barrier.
+  const bars = [bar('2026-01-02', 100, 100)];
+  for (let i = 0; i < BARRIERS.maxHoldingDays + 5; i++) {
+    bars.push({ ...bar(`d${String(i).padStart(5, '0')}`, 105, 95, 102), date: `2027-${String(1 + (i % 12)).padStart(2, '0')}-${String(1 + (i % 28)).padStart(2, '0')}-${i}` });
+  }
+  const p = advance(trade, bars);
+  assert.equal(p.barrierHit, 'TIME');
+  assert.equal(p.returnPct, 2);
+});
+
+test('Paper: unfilled orders are excluded from the win rate', async () => {
+  const { summarise } = await import('../engine/PaperTrading.js');
+  const s = summarise([
+    { status: 'CLOSED', barrierHit: 'TARGET', returnPct: 10, rMultiple: 2 },
+    { status: 'CLOSED', barrierHit: 'STOP', returnPct: -5, rMultiple: -1 },
+    { status: 'CLOSED', barrierHit: 'UNFILLED', returnPct: 0, rMultiple: 0 },
+    { status: 'PENDING' },
+  ]);
+  assert.equal(s.filled, 2);
+  assert.equal(s.unfilled, 1);
+  assert.equal(s.winRatePct, 50, 'an unfilled order must not count as a trade');
+  assert.equal(s.pending, 1);
+  assert.match(s.verdict, /Too few resolved trades/);
+});
+
+test('Paper: back-dated trades resolve against real history', async () => {
+  // Proves the whole pipeline without waiting months: place an order as of a
+  // year ago at levels drawn from the bar that existed then, and let the
+  // resolver walk real bars forward.
+  const { advance } = await import('../engine/PaperTrading.js');
+  const { getBars } = await import('../data/marketDataService.js');
+  const bars = await getBars('AAPL');
+  const i = bars.length - 300;
+  const ref = bars[i];
+
+  const trade = {
+    status: 'PENDING',
+    pickedAt: ref.date,
+    triggerPrice: Number((ref.close * 1.02).toFixed(2)),
+    stopPrice: Number((ref.close * 0.90).toFixed(2)),
+    profitTarget: Number((ref.close * 1.30).toFixed(2)),
+  };
+
+  const p = advance(trade, bars);
+  assert.ok(p, 'a year-old order should have resolved one way or another');
+  assert.ok(['OPEN', 'CLOSED'].includes(p.status));
+  if (p.status === 'CLOSED' && p.barrierHit !== 'UNFILLED') {
+    assert.ok(p.exitDate > trade.pickedAt, 'exit must come after the pick');
+    const expected = ((p.exitPrice - trade.triggerPrice) / trade.triggerPrice) * 100;
+    assert.ok(Math.abs(p.returnPct - expected) < 0.01, `return ${p.returnPct} does not match the fill arithmetic`);
+  }
+});

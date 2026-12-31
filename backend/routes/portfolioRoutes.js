@@ -4,6 +4,7 @@ import {
 } from '../controllers/portfolioController.js';
 import { patchPosition } from '../controllers/portfolioController.js';
 import { reviewPortfolio } from '../controllers/advisorController.js';
+import { openPaperTrade, getPaperLedger } from '../controllers/paperController.js';
 
 const router = Router();
 
@@ -13,6 +14,8 @@ router.post('/positions', createPosition);
 router.patch('/positions/:id', patchPosition);
 router.delete('/positions/:id', deletePosition);
 router.get('/stress-test', stressTest);
+router.get('/paper', getPaperLedger);
+router.post('/paper', openPaperTrade);
 router.get('/review', reviewPortfolio);
 router.post('/review', reviewPortfolio);
 

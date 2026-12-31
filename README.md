@@ -202,6 +202,30 @@ exists so "good but blocked" is visible rather than silently dropped — the rul
 
 If nothing qualifies, it says so plainly. An empty list is a real answer.
 
+### Paper trading
+
+Each pick carries a **Paper trade** button beside *Add shares*. It rests a simulated order
+at the pick's trigger — real prices, no money — and the ledger below the picks tracks it:
+
+```
+PENDING  order resting, trigger not yet touched
+OPEN     price traded through the trigger; filled there
+CLOSED   target, stop, time barrier, or UNFILLED if it never triggered
+```
+
+Two deliberate choices make the numbers honest. A trade **only fills if price actually
+trades through the trigger**, because booking a fill at pick time would assume entries that
+never happened. And **unfilled orders are reported separately** rather than as break-even
+trades, so the fill rate shows how often a pick never became a trade at all. A bar touching
+both barriers is scored as the stop, matching the backtest.
+
+Reading the ledger resolves it against the latest bars, so there is no scheduler to run.
+Below 30 resolved trades it says so instead of showing a win rate as if it meant something.
+
+`shortcut:` fills are booked at the exact trigger/stop/target price — no slippage, spread
+or commission. Good enough to judge directional merit; add a fill model before treating the
+return as realisable.
+
 ---
 
 ## Data provenance

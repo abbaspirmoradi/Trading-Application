@@ -72,6 +72,10 @@ export const api = {
   removePosition: (id) => request(`/portfolio/positions/${id}`, { method: 'DELETE' }),
   stressTest: () => request('/portfolio/stress-test'),
 
+  // --- paper trading ---
+  paperLedger: () => request('/portfolio/paper'),
+  openPaperTrade: (pick) => request('/portfolio/paper', { method: 'POST', body: pick }),
+
   // --- advisor & screener ---
   reviewPortfolio: (activeAgents) =>
     request('/portfolio/review', { method: 'POST', body: { activeAgents } }),

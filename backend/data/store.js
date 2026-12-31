@@ -10,6 +10,7 @@ import Portfolio from '../models/Portfolio.js';
 import AnalysisLog from '../models/AnalysisLog.js';
 import AgentModel from '../models/Agent.js';
 import User from '../models/User.js';
+import PaperTrade from '../models/PaperTrade.js';
 import { isDbConnected } from '../config/db.js';
 import { listAgents } from '../agents/index.js';
 
@@ -32,6 +33,7 @@ const memory = {
   portfolios: new Map(),
   users: new Map(), // email -> user record
   logs: [],
+  paperTrades: [],
   agents: listAgents().map((a) => ({
     ...a,
     performance: { rollingSharpe30d: 0, brierScore: 0.25, callsMade: 0, callsCorrect: 0 },
@@ -266,4 +268,41 @@ export async function getPerformanceWeights() {
   if (!isDbConnected()) return {};
   const docs = await AgentModel.find({});
   return Object.fromEntries(docs.map((d) => [d.agentId, d.dynamicWeight()]));
+}
+
+/* ---------------------------- paper trades --------------------------- */
+
+export async function createPaperTrade(trade) {
+  if (!isDbConnected()) {
+    const row = { ...trade, _id: `paper-${nextId++}`, createdAt: new Date().toISOString() };
+    memory.paperTrades.unshift(row);
+    return row;
+  }
+  return (await PaperTrade.create(trade)).toJSON();
+}
+
+export async function listPaperTrades(owner, { status, limit = 500 } = {}) {
+  if (!isDbConnected()) {
+    return memory.paperTrades
+      .filter((t) => t.owner === owner && (!status || t.status === status))
+      .slice(0, limit);
+  }
+  const q = { owner, ...(status ? { status } : {}) };
+  return (await PaperTrade.find(q).sort({ createdAt: -1 }).limit(limit)).map((d) => d.toJSON());
+}
+
+/** Applies resolver output. Patches are keyed by trade id. */
+export async function savePaperTrades(patches) {
+  if (!patches.length) return 0;
+  if (!isDbConnected()) {
+    for (const { id, patch } of patches) {
+      const row = memory.paperTrades.find((t) => String(t._id) === String(id));
+      if (row) Object.assign(row, patch);
+    }
+    return patches.length;
+  }
+  await PaperTrade.bulkWrite(patches.map(({ id, patch }) => ({
+    updateOne: { filter: { _id: id }, update: { $set: patch } },
+  })));
+  return patches.length;
 }

@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Sparkles, Loader2, RefreshCw, Eye, Ban, ChevronDown, ChevronRight, Gauge, Plus, Check,
+  Sparkles, Loader2, RefreshCw, Eye, Ban, ChevronDown, ChevronRight, Gauge, Plus, Check, ClipboardList,
 } from 'lucide-react';
 import api from '../services/api.js';
+import PaperLedger from './PaperLedger.jsx';
 import { useAgents } from '../context/AgentContext.jsx';
 
 const TONE_STYLE = {
@@ -26,6 +27,8 @@ export default function DailyPicks({ onAnalyse }) {
   const [error, setError] = useState(null);
   const [expanded, setExpanded] = useState(null);
   const [added, setAdded] = useState({});
+  const [papered, setPapered] = useState({});
+  const [ledgerKey, setLedgerKey] = useState(0);
 
   const load = useCallback(async (refresh = false) => {
     setLoading(true);
@@ -54,6 +57,30 @@ export default function DailyPicks({ onAnalyse }) {
         thesis: p.rationale?.[0] ?? '',
       });
       setAdded((a) => ({ ...a, [p.ticker]: true }));
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  // Rests an order at the pick's trigger; it fills only if price gets there.
+  async function paperTrade(p) {
+    try {
+      await api.openPaperTrade({
+        ticker: p.ticker,
+        triggerPrice: p.entryTrigger,
+        stopPrice: p.stopLoss,
+        profitTarget: p.profitTarget,
+        shares: p.suggestedShares,
+        price: p.price,
+        rankScore: p.rankScore,
+        stage: p.stage,
+        rsRating: p.rsRating,
+        pattern: p.pattern,
+        compositeScore: p.compositeScore,
+        probabilityOfProfit: p.probabilityOfProfit,
+      });
+      setPapered((a) => ({ ...a, [p.ticker]: true }));
+      setLedgerKey((k) => k + 1);
     } catch (err) {
       setError(err.message);
     }
@@ -189,6 +216,14 @@ export default function DailyPicks({ onAnalyse }) {
                               <Eye className="w-3.5 h-3.5" /> Full analysis
                             </button>
                             <button
+                              type="button" onClick={() => paperTrade(p)} disabled={papered[p.ticker]}
+                              className="btn-ghost flex items-center gap-1.5"
+                              title="Rest a simulated order at the trigger and track how it actually resolves"
+                            >
+                              {papered[p.ticker] ? <Check className="w-3.5 h-3.5" /> : <ClipboardList className="w-3.5 h-3.5" />}
+                              {papered[p.ticker] ? 'Paper traded' : 'Paper trade'}
+                            </button>
+                            <button
                               type="button" onClick={() => addPick(p)} disabled={added[p.ticker]}
                               className="btn-primary flex items-center gap-1.5"
                             >
@@ -253,6 +288,8 @@ export default function DailyPicks({ onAnalyse }) {
           </div>
         )}
       </div>
+
+      <PaperLedger refreshKey={ledgerKey} />
     </div>
   );
 }

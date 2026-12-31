@@ -22,7 +22,7 @@
 // that, which is precisely why the benchmark comparison is the headline.
 
 import { closes, sma, atr } from '../lib/indicators.js';
-import { mean, stdev, seededRandom, hashString } from '../lib/stats.js';
+import { mean, seededRandom } from '../lib/stats.js';
 import { BARRIERS } from '../config/constants.js';
 import { getFullHistory } from '../data/marketDataService.js';
 import { mapLimit } from '../lib/concurrency.js';
