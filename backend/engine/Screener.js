@@ -10,7 +10,7 @@
 
 import { runAnalysis } from './ManagerOrchestrator.js';
 import { buildMarketContext } from '../data/marketDataService.js';
-import { mapLimit } from '../lib/concurrency.js';
+import { mapLimit, serialQueue } from '../lib/concurrency.js';
 import { SCREENER_UNIVERSE, BARRIERS } from '../config/constants.js';
 import { AGENT_IDS } from '../agents/index.js';
 import { clamp } from '../lib/stats.js';
@@ -20,6 +20,14 @@ import { savePickSnapshot, latestPickSnapshot } from '../data/store.js';
 import { recordShadowTrades } from './PaperTrading.js';
 
 const CACHE_TTL_MS = 15 * 60_000;
+
+// One full screen at a time per process. Measured locally, a single screen
+// peaks at 320 MB resident with 2 names in flight and up to 454 MB with 4;
+// Render's free plan allows 512 MB for the whole server, and a live screen
+// there died mid-request. Two overlapping screens — the evening job plus a
+// manual Re-screen — would double that, whatever the concurrency.
+const oneScreenAtATime = serialQueue();
+const DEFAULT_CONCURRENCY = Number(process.env.SCREEN_CONCURRENCY ?? 2);
 const cache = new Map();
 
 /**
@@ -110,7 +118,7 @@ export async function screenUniverse({
   portfolio,
   performanceWeights = {},
   limit = 10,
-  concurrency = 4,
+  concurrency = DEFAULT_CONCURRENCY,
   force = false,
   owner = null,
 } = {}) {
@@ -124,7 +132,7 @@ export async function screenUniverse({
 
   const startedAt = Date.now();
 
-  const rows = await mapLimit(universe, concurrency, async (ticker) => {
+  const rows = await oneScreenAtATime(() => mapLimit(universe, concurrency, async (ticker) => {
     const ctx = await buildMarketContext(ticker);
     const d = await runAnalysis({ ticker, activeAgentIds, marketContext: ctx, portfolio, performanceWeights });
     const stageP = d.agentBreakdown.find((a) => a.agentId === 'Weinstein_Stage_Agent')?.payload ?? {};
@@ -158,7 +166,7 @@ export async function screenUniverse({
       rationale: d.executiveSummary?.slice(1, 4) ?? [],
       dataSources: d.dataSources,
     };
-  });
+  }));
 
   const analysed = rows.filter((r) => r && !r.error);
   const errors = rows.filter((r) => r && r.error).map((r) => ({ ticker: r.item, error: r.error }));

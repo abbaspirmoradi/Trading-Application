@@ -993,3 +993,23 @@ test('Data: a timed-out Yahoo request is retried, not dropped from the screen', 
     else process.env.MARKET_DATA_PROVIDER = realProvider;
   }
 });
+
+test('Concurrency: the serial queue never runs two tasks at once, and survives a failure', async () => {
+  const { serialQueue } = await import('../lib/concurrency.js');
+  const run = serialQueue();
+  let active = 0, maxActive = 0;
+  const order = [];
+  const task = (id, ms, fail = false) => run(async () => {
+    active++; maxActive = Math.max(maxActive, active);
+    await new Promise((r) => setTimeout(r, ms));
+    active--; order.push(id);
+    if (fail) throw new Error(`task ${id} failed`);
+    return id;
+  });
+
+  const results = await Promise.allSettled([task(1, 30), task(2, 5, true), task(3, 1)]);
+  assert.equal(maxActive, 1, 'two screens must never hold the universe in memory at the same time');
+  assert.deepEqual(order, [1, 2, 3], 'tasks run in the order they were queued');
+  assert.equal(results[1].status, 'rejected');
+  assert.equal(results[2].value, 3, 'a failed screen must not jam the queue behind it');
+});

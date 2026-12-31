@@ -435,8 +435,10 @@ Rank score components (all disclosed per pick):
 | `volume` | 8% | Institutional participation |
 | `rewardRisk` | 7% | Asymmetry of the actual trade |
 
-Results cache for 15 minutes — a daily screen should behave like one. Screening runs at
-concurrency 4 to avoid rate-limiting the data provider.
+Results cache for 15 minutes — a daily screen should behave like one. Screening analyses
+two names at a time (`SCREEN_CONCURRENCY`) and only one screen runs per server at once:
+a screen peaks at ~320 MB resident with two names in flight and up to ~450 MB with four,
+against 512 MB for the whole server on Render's free plan. Cached results never queue.
 
 ### How long to hold a pick
 
@@ -848,6 +850,7 @@ mirrored orchestration events.
 | `HARD_MAX_POSITION_PCT` | `5.0` | Single-idea position ceiling |
 | `MAX_PORTFOLIO_HEAT_PCT` | `6.0` | Aggregate open-risk ceiling |
 | `KELLY_FRACTION` | `0.25` | Quarter-Kelly |
+| `SCREEN_CONCURRENCY` | `2` | Names analysed in parallel per screen. Raise only with memory to spare: 4 peaked at ~450 MB |
 | `DAILY_SCREEN` | `on` | `off` disables the automatic after-close screen |
 | `ROUND_TRIP_COST_PCT` | `0.20` | Friction charged on every backtested and paper trade. Raise to 1.0–1.5 for a CAD account converting to USD per trade |
 | `ENTRY_DELAY_DAYS` | `1` | Sessions between a signal and its fill. `0` reintroduces look-ahead |

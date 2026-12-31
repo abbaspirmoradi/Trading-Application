@@ -21,3 +21,16 @@ export async function mapLimit(items, limit, worker) {
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
   return results;
 }
+
+/**
+ * Returns a runner that executes async tasks one at a time, in call order.
+ * A failed task does not block the tasks queued behind it.
+ */
+export function serialQueue() {
+  let tail = Promise.resolve();
+  return (task) => {
+    const run = tail.then(() => task());
+    tail = run.catch(() => {});
+    return run;
+  };
+}
