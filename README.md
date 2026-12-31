@@ -449,6 +449,20 @@ the card. Three figures, because one number hides the shape of the outcome:
 | **Per-barrier split** | What share of exits were stops, profit targets or the time barrier, and the median days to each. Stops resolve fast, the time barrier slowly; the median sits in the trough between them. |
 | **Hard exit** | `BARRIERS.maxHoldingDays` — 252 trading days at the position horizon. Nothing is held past it. |
 
+Measured over 1,695 trades, 2007–2025, 52 names, position horizon:
+
+| Exit | Share | Median hold |
+|---|---|---|
+| **Stop** | 53.3% | 29 days |
+| **Profit target** | 42.2% | 78 days |
+| **Time barrier** | 4.5% | 252 days |
+| *All trades* | — | *57 days (90th pct 180)* |
+
+Read that as: **the most likely single outcome is being stopped out inside six weeks.** A
+pick is more often a month-long loss than a four-month gain, which is what a 46% win rate
+looks like from the inside. The 252-day ceiling is real but rarely reached — fewer than one
+trade in twenty survives to it.
+
 These come from `strategyValidation.holdingPeriod` in `config/calibration.json`. Until
 `npm run calibrate` has been run against the current barrier profile, the card says the
 holding period is **not yet calibrated** rather than estimating one.

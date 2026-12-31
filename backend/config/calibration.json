@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-31T03:32:21.437Z",
+  "generatedAt": "2026-12-31T06:52:06.194Z",
   "horizon": "POSITION",
   "universeSize": 52,
   "decisionsSampled": 52,
@@ -117,6 +117,33 @@
     "tickersCompared": 52,
     "medianStrategyTotalPct": 286.6,
     "medianBuyHoldTotalPct": 1142.7,
+    "holdingPeriod": {
+      "medianDays": 57,
+      "p90Days": 180,
+      "maxHoldingDays": 252,
+      "byBarrier": {
+        "PROFIT": {
+          "count": 715,
+          "sharePct": 42.2,
+          "medianDays": 78
+        },
+        "STOP": {
+          "count": 903,
+          "sharePct": 53.3,
+          "medianDays": 29
+        },
+        "TIME": {
+          "count": 77,
+          "sharePct": 4.5,
+          "medianDays": 252
+        },
+        "TREND_BREAK": {
+          "count": 0,
+          "sharePct": 0,
+          "medianDays": null
+        }
+      }
+    },
     "medianCagr": {
       "strategy": 9.21,
       "buyHold": 15.7
