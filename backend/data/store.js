@@ -87,6 +87,12 @@ export async function findUserById(id) {
   }
 }
 
+/** Every account's id, in the same form `req.user.id` takes — for jobs that run per user. */
+export async function listUserIds() {
+  if (!isDbConnected()) return [...memory.users.values()].map((u) => String(u._id));
+  return (await User.find({}, { _id: 1 }).lean()).map((u) => String(u._id));
+}
+
 export async function touchLogin(id) {
   if (!isDbConnected()) return;
   await User.updateOne({ _id: id }, { $set: { lastLoginAt: new Date() } }).catch(() => {});

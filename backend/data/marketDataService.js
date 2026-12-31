@@ -55,10 +55,18 @@ async function fetchYahooBars(ticker, days) {
   const period1 = now - lookbackSeconds;
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}`
     + `?period1=${period1}&period2=${now}&interval=1d`;
-  const res = await fetch(url, {
-    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; trading-app/1.0)' },
-    signal: AbortSignal.timeout(8000),
-  });
+  // Rate limits and server errors are usually transient; an unattended daily
+  // screen of 52 names hits them often enough that two short retries are worth
+  // more than a failed run. Other statuses (a bad symbol) fail at once.
+  let res;
+  for (const waitMs of [0, 1500, 4000]) {
+    if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
+    res = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; trading-app/1.0)' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok || !(res.status === 429 || res.status >= 500)) break;
+  }
   if (!res.ok) throw new Error(`yahoo ${res.status}`);
   const json = await res.json();
   const result = json?.chart?.result?.[0];

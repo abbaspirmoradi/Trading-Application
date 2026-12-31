@@ -100,6 +100,10 @@ export function expectedHold({ atrPercent, medianAtrPercent, holdingPeriod }) {
   };
 }
 
+// Below this share of the universe a screen is too partial to record.
+const MIN_COMPLETE_SHARE = 0.95;
+export const isCompleteScreen = (analysed, universeSize) => universeSize > 0 && analysed / universeSize >= MIN_COMPLETE_SHARE;
+
 export async function screenUniverse({
   universe = SCREENER_UNIVERSE,
   activeAgentIds = AGENT_IDS,
@@ -228,7 +232,16 @@ export async function screenUniverse({
 
   // Persist the run, then report what moved since the previous one. The read
   // must happen before the write, or every run would compare against itself.
-  if (owner) {
+  //
+  // Only a COMPLETE screen is persisted. When the data provider rate-limits a
+  // few names, they vanish from the result, and recording that would show them
+  // as "dropped out of the screen" in tomorrow's churn and bias the shadow
+  // ledger towards whichever names happened to load.
+  value.complete = isCompleteScreen(analysed.length, universe.length);
+  if (owner && !value.complete) {
+    value.churn = { unavailable: `Incomplete screen (${analysed.length}/${universe.length} names loaded) — not recorded, so it cannot distort the history.` };
+  }
+  if (owner && value.complete) {
     const snapshot = buildSnapshot(owner, value);
     try {
       const previous = await latestPickSnapshot(owner);

@@ -16,6 +16,7 @@
     "audit": "npm --prefix backend audit && npm --prefix frontend audit",
     "audit:fix": "npm --prefix backend audit fix && npm --prefix frontend audit fix",
     "verify:live": "npm --prefix backend run verify:live",
-    "calibrate": "npm --prefix backend run calibrate"
+    "calibrate": "npm --prefix backend run calibrate",
+    "daily-screen": "npm --prefix backend run daily-screen --"
   }
 }

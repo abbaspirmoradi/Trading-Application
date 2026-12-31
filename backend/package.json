@@ -12,7 +12,8 @@
     "smoke": "node scripts/smoke.js",
     "test": "node --test scripts/*.test.js",
     "calibrate": "node scripts/calibrate.js",
-    "verify:live": "node scripts/verify-live.js"
+    "verify:live": "node scripts/verify-live.js",
+    "daily-screen": "node scripts/daily-screen.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

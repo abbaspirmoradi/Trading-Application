@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 
 import { connectDB, isDbConnected } from './config/db.js';
+import { startDailyScheduler } from './engine/DailyScheduler.js';
 import { initEventBus, subscribe, publish, busDriver, TOPICS } from './bus/eventBus.js';
 import analysisRoutes from './routes/analysisRoutes.js';
 import portfolioRoutes from './routes/portfolioRoutes.js';
@@ -129,6 +130,7 @@ for (const topic of [TOPICS.ANALYSIS_REQUESTED, TOPICS.AGENTS_COMPLETED, TOPICS.
  */
 const QUOTE_INTERVAL_MS = 5000;
 let quoteTimer = null;
+let dailyTimer = null;
 
 async function pollQuotes() {
   const wanted = new Set();
@@ -160,11 +162,13 @@ async function start() {
     console.log(`  Agents    ${AGENT_IDS.length} registered | data: ${provider()} | bus: ${busDriver()}\n`);
   });
   quoteTimer = setInterval(() => pollQuotes().catch(() => {}), QUOTE_INTERVAL_MS);
+  dailyTimer = startDailyScheduler();
 }
 
 async function shutdown(signal) {
   console.log(`\n[server] ${signal} received, shutting down`);
   clearInterval(quoteTimer);
+  if (dailyTimer) clearInterval(dailyTimer);
   wss.close();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();

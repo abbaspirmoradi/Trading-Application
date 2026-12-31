@@ -897,3 +897,63 @@ test('Rank calibration: unfilled orders and trades without a rank are left out',
   ]);
   assert.equal(r.buckets.find((b) => b.id === 'top').filled, 1);
 });
+
+/* --------------------------- daily scheduler -------------------------- */
+
+test('Daily: New York clock handles the date boundary and daylight saving', async () => {
+  const { nyClock } = await import('../engine/DailyScheduler.js');
+  // 04:50 UTC on the 31st is still 23:50 on the 30th in New York (EST, UTC-5).
+  assert.deepEqual(nyClock(new Date('2026-12-31T04:50:00Z')), { date: '2026-12-30', weekday: 'Wed', minutes: 23 * 60 + 50 });
+  // July is EDT, UTC-4: 20:45 UTC is 16:45 local, not 15:45.
+  assert.equal(nyClock(new Date('2026-07-15T20:45:00Z')).minutes, 16 * 60 + 45);
+  assert.equal(nyClock(new Date('2026-12-30T05:00:00Z')).minutes, 0, 'midnight is 0, not 24:00');
+});
+
+test('Daily: runs once per trading day after the close, and only then', async () => {
+  const { dailyScreenDue } = await import('../engine/DailyScheduler.js');
+  const wed = '2026-12-30';
+  const at = (iso, extra = {}) => dailyScreenDue({ now: new Date(iso), lastBarDate: wed, ...extra });
+
+  assert.equal(at('2026-12-30T21:45:00Z').due, true, '16:45 New York on a trading day is due');
+  assert.equal(at('2026-12-30T20:00:00Z').due, false, '15:00 is before the bar is final');
+  assert.equal(at('2026-12-31T04:50:00Z').due, false, '23:50 is past the cutoff');
+  assert.equal(dailyScreenDue({ now: new Date('2027-01-02T22:00:00Z'), lastBarDate: '2027-01-02' }).reason, 'weekend');
+
+  // Summer, EDT: 20:45 UTC is 16:45 local and due.
+  assert.equal(dailyScreenDue({ now: new Date('2026-07-15T20:45:00Z'), lastBarDate: '2026-07-15' }).due, true);
+});
+
+test('Daily: a holiday is detected from the benchmark having no bar today', async () => {
+  const { dailyScreenDue } = await import('../engine/DailyScheduler.js');
+  // Thanksgiving 2026, a Thursday: the latest bar is still Wednesday's.
+  const r = dailyScreenDue({ now: new Date('2026-11-26T22:00:00Z'), lastBarDate: '2026-11-25' });
+  assert.equal(r.due, false);
+  assert.match(r.reason, /no session today/);
+});
+
+test('Daily: a screen already taken after the close counts; an intraday one does not', async () => {
+  const { dailyScreenDue } = await import('../engine/DailyScheduler.js');
+  const now = new Date('2026-12-30T23:00:00Z'); // 18:00 New York
+  const base = { now, lastBarDate: '2026-12-30' };
+
+  assert.equal(dailyScreenDue({ ...base, lastSnapshotAt: '2026-12-30T21:50:00Z' }).due, false,
+    'a run at 16:50 (manual or automatic) is that day\'s record — no second run');
+  assert.equal(dailyScreenDue({ ...base, lastSnapshotAt: '2026-12-30T15:00:00Z' }).due, true,
+    'a 10:00 intraday screen used an unfinished bar, so the close still needs recording');
+  assert.equal(dailyScreenDue({ ...base, lastSnapshotAt: '2026-12-29T22:00:00Z' }).due, true, 'yesterday\'s run does not cover today');
+});
+
+test('Daily: outside the window the job returns without touching the data provider', async () => {
+  const { runDailyScreens } = await import('../engine/DailyScheduler.js');
+  const r = await runDailyScreens({ now: new Date('2026-12-30T15:00:00Z') });
+  assert.match(r.skipped, /before/);
+  assert.equal(r.results, undefined, 'no account may be screened outside the window');
+});
+
+test('Daily: a partial screen is not complete enough to record', async () => {
+  const { isCompleteScreen } = await import('../engine/Screener.js');
+  assert.equal(isCompleteScreen(52, 52), true);
+  assert.equal(isCompleteScreen(50, 52), true, '2 names missing is within tolerance');
+  assert.equal(isCompleteScreen(48, 52), false, 'a rate-limited run must not be written into the history');
+  assert.equal(isCompleteScreen(0, 0), false);
+});

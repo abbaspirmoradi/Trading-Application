@@ -509,6 +509,33 @@ because they measure your selection from the list, not the list itself.
 `GET /api/portfolio/paper/shadow` returns the statistics, rank calibration and latest 100
 trades.
 
+### Automatic daily screen
+
+The server screens every account once per trading day at **16:30 New York time**, half an
+hour after the close so the day's bar is final. Without it, the pick history and the forward
+test would only cover the days someone happened to open the tab.
+
+- **Weekends and holidays** need no calendar: if QQQ has no bar dated today, there was no
+  session, and nothing runs.
+- **Once a day.** "Already done" is read from the account's latest snapshot, so a restart
+  in the evening neither skips nor repeats the day, and a manual Re-screen after 16:30 counts
+  as that day's record. A screen taken *during* the session does not, because it used an
+  unfinished bar.
+- **Partial screens are not recorded.** If fewer than 95% of the universe loads (usually
+  Yahoo rate-limiting), the screen still returns, but nothing is written to the snapshot
+  history or the shadow ledger, and the next 15-minute tick retries until 23:30. Yahoo
+  fetches retry twice on 429 and 5xx before giving up on a name.
+- `DAILY_SCREEN=off` disables it.
+
+**On Render's free plan the server sleeps when idle, so the timer does not fire.** Three
+ways round it:
+
+1. Upgrade the service to `starter` (`plan:` in `render.yaml`).
+2. Have any free external cron service request the site shortly after 16:30 New York on
+   weekdays. Waking the server is enough, because the first check runs a minute after boot.
+3. Run `npm run daily-screen` from a cron job with database access. It applies the same
+   timing rules; `npm run daily-screen -- --force` ignores the clock, for testing.
+
 ### Why the list changed since last time
 
 Each screen is persisted as a `PickSnapshot` — every analysed name, not only the picks,
@@ -640,7 +667,7 @@ benchmark; on a point-in-time universe the gap would narrow by an unknown amount
 ### Recalibrating
 
 ```bash
-npm run calibrate     # ~60s with live data; rewrites config/calibration.json
+npm run calibrate     # several minutes with live data; rewrites config/calibration.json
 ```
 
 Run it after changing agents, thresholds, the universe or the horizon. The file is
@@ -812,7 +839,7 @@ mirrored orchestration events.
 
 | Variable | Default | Effect |
 |---|---|---|
-| `MARKET_DATA_PROVIDER` | `yahoo` | `yahoo` (real daily bars) or `synthetic` (offline) |
+| `MARKET_DATA_PROVIDER` | `synthetic` | `yahoo` (real daily bars) or `synthetic` (offline). **Unset means synthetic** — set `yahoo` explicitly; `render.yaml` does |
 | `ALLOW_SYNTHETIC_FALLBACK` | `false` | Whether a failed live fetch may substitute generated prices |
 | `MONGO_URI` | localhost | Local mongod or an Atlas SRV string. Include the database name. Optional in dev, **required in production** |
 | `EVENT_BUS` | `memory` | `memory` or `kafka` |
@@ -821,6 +848,9 @@ mirrored orchestration events.
 | `HARD_MAX_POSITION_PCT` | `5.0` | Single-idea position ceiling |
 | `MAX_PORTFOLIO_HEAT_PCT` | `6.0` | Aggregate open-risk ceiling |
 | `KELLY_FRACTION` | `0.25` | Quarter-Kelly |
+| `DAILY_SCREEN` | `on` | `off` disables the automatic after-close screen |
+| `ROUND_TRIP_COST_PCT` | `0.20` | Friction charged on every backtested and paper trade. Raise to 1.0–1.5 for a CAD account converting to USD per trade |
+| `ENTRY_DELAY_DAYS` | `1` | Sessions between a signal and its fill. `0` reintroduces look-ahead |
 | `TRADING_HORIZON` | `POSITION` | `SWING` (weeks–months: 2×ATR stop, 60-day barrier) or `POSITION` (months–years: 4×ATR stop, 252-day barrier, 5 years of context). Sets every barrier and the meta-model's label window |
 
 Every external dependency degrades independently: no Mongo means an in-memory store, no
