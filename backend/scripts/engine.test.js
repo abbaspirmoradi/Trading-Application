@@ -957,3 +957,39 @@ test('Daily: a partial screen is not complete enough to record', async () => {
   assert.equal(isCompleteScreen(48, 52), false, 'a rate-limited run must not be written into the history');
   assert.equal(isCompleteScreen(0, 0), false);
 });
+
+test('Data: a timed-out Yahoo request is retried, not dropped from the screen', async () => {
+  const { getBars } = await import('../data/marketDataService.js');
+  const realFetch = globalThis.fetch;
+  const realProvider = process.env.MARKET_DATA_PROVIDER;
+
+  const n = 300;
+  const t0 = Date.UTC(2025, 0, 1) / 1000;
+  const body = {
+    chart: { result: [{
+      timestamp: Array.from({ length: n }, (_, i) => t0 + i * 86400),
+      indicators: { quote: [{
+        open: Array(n).fill(10), high: Array(n).fill(11), low: Array(n).fill(9),
+        close: Array(n).fill(10.5), volume: Array(n).fill(1000),
+      }] },
+    }] },
+  };
+
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    // What Render actually produced: the request aborts on its own timeout.
+    if (calls === 1) throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+    return { ok: true, status: 200, json: async () => body };
+  };
+  process.env.MARKET_DATA_PROVIDER = 'yahoo';
+  try {
+    const bars = await getBars('RETRYTEST', 260);
+    assert.equal(calls, 2, 'one timeout, then one successful retry');
+    assert.equal(bars.length, 260);
+  } finally {
+    globalThis.fetch = realFetch;
+    if (realProvider === undefined) delete process.env.MARKET_DATA_PROVIDER;
+    else process.env.MARKET_DATA_PROVIDER = realProvider;
+  }
+});
