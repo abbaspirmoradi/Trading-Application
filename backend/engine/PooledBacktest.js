@@ -23,24 +23,36 @@
 
 import { closes, sma, atr } from '../lib/indicators.js';
 import { mean, seededRandom } from '../lib/stats.js';
-import { BARRIERS } from '../config/constants.js';
+import { BARRIERS, COSTS } from '../config/constants.js';
 import { getFullHistory } from '../data/marketDataService.js';
 import { mapLimit } from '../lib/concurrency.js';
 
-/** Primary rule: trend-following, confirmed by relative strength. */
-function signalAt(i, pre, benchCloses, benchIndexFor) {
+/**
+ * Primary rule: trend-following, confirmed by relative strength, and
+ * optionally gated on the benchmark's own trend.
+ *
+ * The regime gate is the only filter here that is about the MARKET rather than
+ * the name. Without it the rule takes Stage 2 breakouts in the teeth of a bear
+ * market, which is where a 56% drawdown comes from: individual trend filters
+ * cannot see that everything is falling together.
+ */
+function signalAt(i, pre, benchCloses, benchIndexFor, benchMaSlow = null) {
   const { px, maSlow, maFast } = pre;
   if (i < 260 || maSlow[i] == null || maFast[i] == null) return false;
   if (!(px[i] > maSlow[i] && maFast[i] > maSlow[i])) return false;
 
   const bi = benchIndexFor(i);
   if (bi == null || bi < 126) return false;
+
+  // Benchmark regime: only buy when the index itself is in an uptrend.
+  if (benchMaSlow && !(benchMaSlow[bi] != null && benchCloses[bi] > benchMaSlow[bi])) return false;
+
   const stock = px[i] / px[i - 126] - 1;
   const bench = benchCloses[bi] / benchCloses[bi - 126] - 1;
   return stock - bench > 0;
 }
 
-function precompute(bars) {
+export function precompute(bars) {
   const px = closes(bars);
   return {
     px,
@@ -66,30 +78,47 @@ function precompute(bars) {
 export const EXIT_POLICIES = { FIXED_BARRIER: 'FIXED_BARRIER', STAGE_TRAIL: 'STAGE_TRAIL' };
 
 /** Simulates the rule over [from, to), returning closed trades. */
-function simulate(bars, pre, benchCloses, benchIndexFor, from, to, policy = EXIT_POLICIES.FIXED_BARRIER, confirmDays = 5, trailBufferPct = 0) {
+export function simulate(bars, pre, benchCloses, benchIndexFor, from, to, {
+  policy = EXIT_POLICIES.FIXED_BARRIER,
+  confirmDays = 5,
+  trailBufferPct = 0,
+  costPct = COSTS.roundTripPct,
+  entryDelayDays = COSTS.entryDelayDays,
+  benchMaSlow = null,
+  maxHoldingDays = BARRIERS.maxHoldingDays,
+} = {}) {
   const trades = [];
+  // Half the round trip on each side, applied to the fill prices so that every
+  // downstream statistic — return, R-multiple, compounded equity — is net
+  // without each having to remember to subtract it.
+  const half = costPct / 200;
   let i = Math.max(from, 260);
+
   while (i < to) {
-    if (!signalAt(i, pre, benchCloses, benchIndexFor)) { i++; continue; }
+    if (!signalAt(i, pre, benchCloses, benchIndexFor, benchMaSlow)) { i++; continue; }
     const atrNow = pre.atrSeries[i];
     if (!atrNow) { i++; continue; }
 
-    const entry = bars[i].close;
+    // The signal is known only once bar i has closed, so the earliest fill is
+    // the next session's open. Entering at bars[i].close would be look-ahead.
+    const entryIdx = i + entryDelayDays;
+    if (entryIdx >= to) break;
+    const entry = bars[entryIdx].open;
+    if (!(entry > 0)) { i++; continue; }
+
+    // Barriers are anchored to the actual fill, not to the signal close.
     const stop = entry - BARRIERS.stopAtrMultiple * atrNow;
     const trailing = policy === EXIT_POLICIES.STAGE_TRAIL;
-
-    // The trailing policy has no upper barrier and no fixed calendar limit; it
-    // rides the trend until the trend itself ends.
     const target = trailing ? Infinity : entry + BARRIERS.profitAtrMultiple * atrNow;
     const horizonEnd = trailing
       ? bars.length - 1
-      : Math.min(i + BARRIERS.maxHoldingDays, bars.length - 1);
+      : Math.min(entryIdx + maxHoldingDays, bars.length - 1);
 
     let exitIdx = horizonEnd;
     let exitPrice = bars[horizonEnd].close;
     let barrier = 'TIME';
     let consecutiveBelow = 0;
-    for (let j = i + 1; j <= horizonEnd; j++) {
+    for (let j = entryIdx + 1; j <= horizonEnd; j++) {
       // A bar spanning both barriers is scored as the stop: optimistic
       // tie-breaking is how backtests flatter themselves.
       // A bar that OPENED beyond a barrier gapped through it, so the fill is at
@@ -112,25 +141,35 @@ function simulate(bars, pre, benchCloses, benchIndexFor, from, to, policy = EXIT
       }
     }
 
-    // Benchmark held over the identical window — the true opportunity cost.
-    const bEntry = benchIndexFor(i);
+    // Benchmark held over the identical window — the true opportunity cost. It
+    // is left GROSS: a continuously-held index position does not pay a round
+    // trip per strategy trade, so charging it one would understate the real
+    // friction gap. The excess figure is conservative in the strategy's favour.
+    const bEntry = benchIndexFor(entryIdx);
     const bExit = benchIndexFor(exitIdx);
     const benchReturnPct = (bEntry != null && bExit != null && benchCloses[bEntry])
       ? (benchCloses[bExit] / benchCloses[bEntry] - 1) * 100
       : null;
 
-    const returnPct = ((exitPrice - entry) / entry) * 100;
+    // Costs land on the fills: you buy slightly above and sell slightly below.
+    const netEntry = entry * (1 + half);
+    const netExit = exitPrice * (1 - half);
+    const returnPct = ((netExit - netEntry) / netEntry) * 100;
+
     trades.push({
-      entryIndex: i,
+      entryIndex: entryIdx,
       exitIndex: exitIdx,
-      entryDate: bars[i].date,
+      entryDate: bars[entryIdx].date,
       exitDate: bars[exitIdx].date,
       barrier,
-      holdingDays: exitIdx - i,
+      holdingDays: exitIdx - entryIdx,
+      entryPrice: Number(entry.toFixed(2)),
+      exitPrice: Number(exitPrice.toFixed(2)),
       returnPct: Number(returnPct.toFixed(3)),
+      grossReturnPct: Number((((exitPrice - entry) / entry) * 100).toFixed(3)),
       benchReturnPct: benchReturnPct == null ? null : Number(benchReturnPct.toFixed(3)),
       excessPct: benchReturnPct == null ? null : Number((returnPct - benchReturnPct).toFixed(3)),
-      rMultiple: Number(((exitPrice - entry) / (entry - stop)).toFixed(3)),
+      rMultiple: Number(((netExit - netEntry) / (netEntry - stop)).toFixed(3)),
     });
 
     i = exitIdx + 1; // no overlapping positions in one name
@@ -225,12 +264,19 @@ export async function pooledBacktest({
   exitPolicy = EXIT_POLICIES.FIXED_BARRIER,
   confirmDays = 5,
   trailBufferPct = 0,
+  costPct = COSTS.roundTripPct,
+  entryDelayDays = COSTS.entryDelayDays,
+  requireBenchRegime = true,
+  maxHoldingDays = BARRIERS.maxHoldingDays,
+  benchmark = 'QQQ',
 } = {}) {
   const startedAt = Date.now();
 
-  const benchBars = await getFullHistory('QQQ');
+  const benchBars = await getFullHistory(benchmark);
   const benchCloses = closes(benchBars);
   const benchDateIndex = new Map(benchBars.map((b, i) => [b.date, i]));
+  // The index's own 200-day trend, for the regime gate.
+  const benchMaSlow = requireBenchRegime ? sma(benchCloses, 200) : null;
 
   const per = await mapLimit(universe, concurrency, async (ticker) => {
     const bars = await getFullHistory(ticker);
@@ -240,13 +286,20 @@ export async function pooledBacktest({
 
     // Embargo the tail so no trade can still be open at the end of the sample.
     const usableTo = bars.length - embargoDays;
-    const trades = simulate(bars, pre, benchCloses, benchIndexFor, 260, usableTo, exitPolicy, confirmDays, trailBufferPct);
+    const trades = simulate(bars, pre, benchCloses, benchIndexFor, 260, usableTo, {
+      policy: exitPolicy, confirmDays, trailBufferPct,
+      costPct, entryDelayDays, benchMaSlow, maxHoldingDays,
+    });
 
     // Buy-and-hold over the identical usable window, for the same capital.
     const bhFrom = 260;
     const bhTo = usableTo - 1;
+    // Buy-and-hold pays the round trip ONCE, not per trade. That asymmetry is
+    // the whole point: the benchmark's friction is a one-off, the strategy's
+    // recurs on every one of its ~94 trades a year.
+    const half = costPct / 200;
     const buyHoldPct = bhTo > bhFrom
-      ? (pre.px[bhTo] / pre.px[bhFrom] - 1) * 100
+      ? ((pre.px[bhTo] * (1 - half)) / (pre.px[bhFrom] * (1 + half)) - 1) * 100
       : null;
 
     // Compounded strategy return, so it is comparable with buy-and-hold.
@@ -287,8 +340,20 @@ export async function pooledBacktest({
     config: {
       profitAtrMultiple: BARRIERS.profitAtrMultiple,
       stopAtrMultiple: BARRIERS.stopAtrMultiple,
-      maxHoldingDays: BARRIERS.maxHoldingDays,
+      maxHoldingDays,
       embargoDays,
+      benchmark,
+      roundTripCostPct: costPct,
+      entryDelayDays,
+      requireBenchRegime,
+      // Spelled out because these three silently change every figure below.
+      assumptions: [
+        `Fills at the open ${entryDelayDays} session(s) after the signal close, never at the signal close itself.`,
+        `${costPct}% round-trip cost charged on every strategy trade; buy-and-hold is charged it once.`,
+        requireBenchRegime
+          ? `Entries only while ${benchmark} is above its own 200-day average.`
+          : 'No market regime filter: entries are taken in bear markets too.',
+      ],
     },
     universeSize: universe.length,
     tickersTested: ok.length,

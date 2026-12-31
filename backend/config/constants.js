@@ -18,6 +18,27 @@ export const BREAKOUT = {
 };
 
 /**
+ * Execution friction. Until these are deducted, every return figure the system
+ * reports is gross, which for a rule that trades ~94 times a year is not a
+ * rounding error.
+ */
+export const COSTS = {
+  // Round trip as a percentage of notional, half charged on entry and half on
+  // exit. 0.20% is realistic for a liquid US large cap at a commission-free
+  // retail broker: it is almost all spread and slippage, not fees. Raise it for
+  // thin names, and raise it a long way for a CAD-funded account converting to
+  // USD on every trade without Norbert's Gambit — 1.0-1.5% round trip, which
+  // exceeds the entire measured per-trade excess (+1.05% at 0.20%, and not
+  // statistically significant even there).
+  roundTripPct: Number(process.env.ROUND_TRIP_COST_PCT ?? 0.20),
+
+  // A signal is computed from a CLOSE, which is not knowable until that close
+  // has happened. Filling at the next session's open is the earliest honest
+  // fill; filling at the signal bar's own close is look-ahead.
+  entryDelayDays: Number(process.env.ENTRY_DELAY_DAYS ?? 1),
+};
+
+/**
  * Barrier profiles by holding horizon.
  *
  * The horizon is not a cosmetic setting: it determines the labels the

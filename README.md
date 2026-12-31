@@ -449,17 +449,18 @@ the card. Three figures, because one number hides the shape of the outcome:
 | **Per-barrier split** | What share of exits were stops, profit targets or the time barrier, and the median days to each. Stops resolve fast, the time barrier slowly; the median sits in the trough between them. |
 | **Hard exit** | `BARRIERS.maxHoldingDays` — 252 trading days at the position horizon. Nothing is held past it. |
 
-Measured over 1,695 trades, 2007–2025, 52 names, position horizon:
+Measured over 1,656 trades, 2007–2025, 52 names, position horizon, net of costs with
+next-open fills:
 
 | Exit | Share | Median hold |
 |---|---|---|
-| **Stop** | 53.3% | 29 days |
-| **Profit target** | 42.2% | 78 days |
-| **Time barrier** | 4.5% | 252 days |
-| *All trades* | — | *57 days (90th pct 180)* |
+| **Stop** | 55.0% | 28 days |
+| **Profit target** | 41.4% | 77 days |
+| **Time barrier** | 3.6% | 252 days |
+| *All trades* | — | *53 days (90th pct 171)* |
 
 Read that as: **the most likely single outcome is being stopped out inside six weeks.** A
-pick is more often a month-long loss than a four-month gain, which is what a 46% win rate
+pick is more often a month-long loss than a four-month gain, which is what a 45% win rate
 looks like from the inside. The 252-day ceiling is real but rarely reached — fewer than one
 trade in twenty survives to it.
 
@@ -540,28 +541,56 @@ the number on screen, `P(profit)` is now **shrunk toward the historical base rat
 proportion to demonstrated out-of-sample lift** — a model with no skill shows exactly the
 base rate, and the discarded fitted value is displayed struck through beside it.
 
-**The primary rule is worse than simply holding, on both dimensions.** Pooled across
-1,695 trades with a buy-and-hold benchmark, a bootstrap resampling whole tickers, and gap
-fills modelled (a bar opening beyond a barrier fills at the open):
+**The primary rule is worse than simply holding, on both dimensions, and has no
+statistically significant per-trade edge once it is traded honestly.** Pooled across 1,656
+trades with a QQQ benchmark, a bootstrap resampling whole tickers, gap fills modelled, a
+0.20% round-trip cost, fills at the next session's open, and entries gated on QQQ being
+above its own 200-day average:
 
 ```
                      strategy    buy & hold
-median CAGR            9.21%       15.70%
-median max drawdown   56.35%       66.37%
-return per point of DD  0.163        0.237
-beat buy-and-hold on   4 / 52 names
-per-trade excess       +1.6%   95% CI [0.46%, 2.70%]   — real, but small
+median CAGR            8.90%       15.70%
+median max drawdown   56.91%       66.37%
+return per point of DD  0.156        0.237
+beat buy-and-hold on   3 / 52 names
+per-trade excess       +1.05%  95% CI [-0.03%, 2.20%]   — includes zero
 ```
 
-Read the exchange proportionally: **41% of the return surrendered to remove 15% of the
-drawdown.** "Lower drawdown" sounds like a reasonable trade until you price it. Earlier
-calibrations showed this as roughly a tie on risk-adjusted terms; that was an artefact of
-booking every stop at the stop price. With realistic fills, holding wins on both.
+Earlier versions of this section reported the per-trade edge as statistically real
+(+1.53%, CI [0.46%, 2.70%]). **That was mostly look-ahead.** The backtest filled every
+entry at the close of the bar that generated the signal — a price you cannot know until
+that bar has closed. The sensitivity runs separate the causes:
 
-The per-trade edge remains statistically real, which is worth stating precisely: the rule
-picks entries slightly better than chance, and then the exit discipline gives that back and
-more. It is a statement about individual trades, not about the strategy as a way to hold
-capital.
+| Variant | Trades | Per-trade excess | Beats B&H |
+|---|---|---|---|
+| **Primary** (costs, next-open fill, regime filter) | 1,656 | **+1.05%** | 3/52 |
+| Zero friction, signal-close fill (the old assumption) | 1,662 | +2.02% | 5/52 |
+| No benchmark regime filter | 1,713 | +1.13% | 4/52 |
+| 120-day time barrier | 1,814 | +1.01% | 4/52 |
+| Trailing 30-week exit, no profit target | 976 | +6.59% | 5/52 |
+| Benchmarked against SPY | 1,678 | +2.96% | 3/52 |
+
+What the rows say, in order of importance:
+
+- **The signal-close fill was worth ~0.8 points per trade.** Of the 0.97-point gap between
+  the zero-friction row and the primary, about 0.2 is the cost charge; the rest is the
+  difference between the signal close and the next open. Signals fire on strong days, and
+  strong days tend to open higher the following morning.
+- **The regime filter does almost nothing here** — it removes 57 trades (3%) and does not
+  reduce drawdown. The rule's own trend and relative-strength conditions already rarely
+  fire in a bear market, so gating on the index is nearly redundant. And the drawdown comes
+  from *holding* positions through a market turn, which an entry filter cannot touch.
+- **A shorter time barrier is slightly worse** — it truncates the 41% of trades that reach
+  their target at a median of 77 days, not the losers, which mostly stop out at 28.
+- **The trailing exit has a far larger per-trade excess but still loses to holding on 47 of
+  52 names.** Fewer, longer trades accumulate more excess each, which is a different
+  statement from beating buy-and-hold. These variants are reported, not selected between:
+  choosing the best row after seeing them would be data snooping.
+- **SPY flatters the strategy**, as expected for a NASDAQ universe. QQQ stays the
+  benchmark.
+
+Read the remaining exchange proportionally: **43% of the return surrendered to remove 14%
+of the drawdown.**
 
 **Survivorship bias flatters everything above.** The universe is today's large caps, which
 by construction survived and grew. Buy-and-hold on such names is an unfairly strong

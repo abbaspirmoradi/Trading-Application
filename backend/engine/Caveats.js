@@ -140,7 +140,7 @@ export function buildCaveats({ meta, consensus, agentResults, dataSources, direc
     caveats.push({
       code: 'STRATEGY_VS_BUY_AND_HOLD', severity: SEV.HIGH, appliesTo: 'system',
       title: `Over ${sv.period?.from?.slice(0, 4)}–${sv.period?.to?.slice(0, 4)}, the primary rule beat buy-and-hold on ${sv.tickersBeatingBuyAndHold} of ${sv.tickersCompared} names`,
-      detail: `Median CAGR ${sv.medianCagr.strategy}% vs ${sv.medianCagr.buyHold}% for simply holding; median max drawdown ${sv.medianMaxDrawdown.strategy}% vs ${sv.medianMaxDrawdown.buyHold}%. ${tradeOff(sv)} The per-trade edge is statistically real (${sv.trades.toLocaleString('en-US')} trades, 95% CI [${sv.bootstrapCi95?.[0]}%, ${sv.bootstrapCi95?.[1]}%]), but that is a statement about individual trades, not about the strategy as a way to hold capital. ${sv.survivorshipBias}`,
+      detail: `Median CAGR ${sv.medianCagr.strategy}% vs ${sv.medianCagr.buyHold}% for simply holding; median max drawdown ${sv.medianMaxDrawdown.strategy}% vs ${sv.medianMaxDrawdown.buyHold}%. ${tradeOff(sv)} ${edgeStatement(sv)} ${sv.survivorshipBias}`,
     });
   }
 
@@ -163,6 +163,23 @@ const short = (id) => id.replace('_Agent', '').replace(/_/g, ' ');
  * giving up 41% of the return to remove 15% of the drawdown is value
  * destroying, however reasonable "lower drawdown" sounds.
  */
+/**
+ * Whether the per-trade edge survived, read from the measurement. This was once
+ * a hardcoded "the edge is statistically real", which went on asserting it
+ * after costs and honest fills had made the interval straddle zero.
+ */
+function edgeStatement(sv) {
+  const [lo, hi] = sv.bootstrapCi95 ?? [];
+  const ci = `${sv.trades.toLocaleString('en-US')} trades, 95% CI [${lo}%, ${hi}%]`;
+  const net = sv.roundTripCostPct != null
+    ? ` after ${sv.roundTripCostPct}% round-trip costs and next-open fills`
+    : '';
+  if (sv.perTradeEdgeSignificant) {
+    return `The per-trade edge is statistically distinguishable from zero${net} (${ci}), but that is a statement about individual trades, not about the strategy as a way to hold capital.`;
+  }
+  return `There is NO statistically significant per-trade edge${net}: the interval includes zero (${ci}). The average trade cannot be distinguished from simply holding the index.`;
+}
+
 function tradeOff(sv) {
   const sc = sv.medianCagr?.strategy;
   const bc = sv.medianCagr?.buyHold;

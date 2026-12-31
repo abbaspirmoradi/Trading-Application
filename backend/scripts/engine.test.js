@@ -689,3 +689,91 @@ test('Churn: snapshots round-trip through the store and are owner-scoped', async
   assert.deepEqual(churn.entered.map((e) => e.ticker), ['NVDA']);
   assert.equal(churn.dropped.length, 0, 'AAPL only slipped a rank, it did not leave');
 });
+
+/* ------------------ costs, fill timing, regime filter ----------------- */
+
+// A clean uptrend long enough to clear the 260-bar warm-up, with a jump at the
+// end so a profit target is reachable.
+function trendBars(n = 400) {
+  const bars = [];
+  for (let i = 0; i < n; i++) {
+    const close = 100 + i * 0.5;
+    bars.push({
+      date: `2020-01-${String((i % 28) + 1).padStart(2, '0')}-${i}`,
+      open: close - 0.1, high: close + 0.5, low: close - 0.5, close, volume: 1e6,
+    });
+  }
+  return bars;
+}
+
+test('Backtest: the fill is the next open, never the signal bar close', async () => {
+  const { simulate, precompute } = await import('../engine/PooledBacktest.js');
+  const bars = trendBars();
+  const pre = precompute(bars);
+  const bench = bars.map((_, i) => 50 + i * 0.05); // rises slower, so the stock leads
+  const benchIndexFor = (i) => i;
+  const benchMaSlow = bench.map((c) => c * 0.9);
+
+  const trades = simulate(bars, pre, bench, benchIndexFor, 260, bars.length, {
+    costPct: 0, entryDelayDays: 1, benchMaSlow,
+  });
+  assert.ok(trades.length > 0, 'the rule should fire on a clean uptrend');
+  const t = trades[0];
+  assert.equal(t.entryPrice, bars[t.entryIndex].open, 'entry must be the open of the fill bar');
+  assert.notEqual(t.entryPrice, bars[t.entryIndex - 1].close, 'entering at the signal close is look-ahead');
+});
+
+test('Backtest: round-trip cost makes the net return worse than gross', async () => {
+  const { simulate, precompute } = await import('../engine/PooledBacktest.js');
+  const bars = trendBars();
+  const pre = precompute(bars);
+  const bench = bars.map((_, i) => 50 + i * 0.05);
+  const benchMaSlow = bench.map((c) => c * 0.9);
+  const run = (costPct) => simulate(bars, pre, bench, (i) => i, 260, bars.length, { costPct, benchMaSlow });
+
+  const free = run(0);
+  const charged = run(0.2);
+  assert.equal(free.length, charged.length, 'cost must not change which trades are taken');
+  assert.ok(charged[0].returnPct < free[0].returnPct, 'friction has to reduce the net return');
+  assert.equal(charged[0].grossReturnPct, free[0].grossReturnPct, 'the gross figure is kept for comparison');
+  // 0.2% round trip on a position is worth roughly 0.2 points of return.
+  const drag = free[0].returnPct - charged[0].returnPct;
+  assert.ok(drag > 0.15 && drag < 0.45, `drag of ${drag} is not the ~0.2% charged`);
+});
+
+test('Backtest: the regime filter blocks entries while the index is below its 200-day', async () => {
+  const { simulate, precompute } = await import('../engine/PooledBacktest.js');
+  const bars = trendBars();
+  const pre = precompute(bars);
+  const bench = bars.map((_, i) => 50 + i * 0.05);
+
+  // Index beneath its own average throughout: a bear market for the market.
+  const bearRegime = bench.map((c) => c * 1.1);
+  const bullRegime = bench.map((c) => c * 0.9);
+
+  const blocked = simulate(bars, pre, bench, (i) => i, 260, bars.length, { benchMaSlow: bearRegime });
+  const allowed = simulate(bars, pre, bench, (i) => i, 260, bars.length, { benchMaSlow: bullRegime });
+
+  assert.equal(blocked.length, 0, 'no long may be taken while the index is in a downtrend');
+  assert.ok(allowed.length > 0, 'the same bars must still trade when the index is healthy');
+
+  // Null disables the gate entirely, which is what the sensitivity run uses.
+  const ungated = simulate(bars, pre, bench, (i) => i, 260, bars.length, { benchMaSlow: null });
+  assert.ok(ungated.length > 0, 'a null regime series means no gate, not a closed gate');
+});
+
+test('Backtest: barriers are anchored to the fill, so R is measured from what you paid', async () => {
+  const { simulate, precompute } = await import('../engine/PooledBacktest.js');
+  const { BARRIERS } = await import('../config/constants.js');
+  const bars = trendBars();
+  const pre = precompute(bars);
+  const bench = bars.map((_, i) => 50 + i * 0.05);
+  const trades = simulate(bars, pre, bench, (i) => i, 260, bars.length, {
+    costPct: 0, benchMaSlow: bench.map((c) => c * 0.9),
+  });
+  const t = trades[0];
+  const atrAtSignal = pre.atrSeries[t.entryIndex - 1];
+  const expectedStop = t.entryPrice - BARRIERS.stopAtrMultiple * atrAtSignal;
+  const impliedR = (t.exitPrice - t.entryPrice) / (t.entryPrice - expectedStop);
+  assert.ok(Math.abs(t.rMultiple - impliedR) < 0.05, `R ${t.rMultiple} does not match the fill-anchored stop`);
+});

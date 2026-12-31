@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-31T06:52:06.194Z",
+  "generatedAt": "2026-12-31T07:15:37.457Z",
   "horizon": "POSITION",
   "universeSize": 52,
   "decisionsSampled": 52,
@@ -105,36 +105,36 @@
       "from": "2007-12-31",
       "to": "2025-12-29"
     },
-    "trades": 1695,
-    "winRatePct": 46.3,
-    "meanExcessPerTradePct": 1.53,
+    "trades": 1656,
+    "winRatePct": 44.6,
+    "meanExcessPerTradePct": 1.05,
     "bootstrapCi95": [
-      0.456,
-      2.7
+      -0.025,
+      2.201
     ],
-    "perTradeEdgeSignificant": true,
-    "tickersBeatingBuyAndHold": 4,
+    "perTradeEdgeSignificant": false,
+    "tickersBeatingBuyAndHold": 3,
     "tickersCompared": 52,
-    "medianStrategyTotalPct": 286.6,
-    "medianBuyHoldTotalPct": 1142.7,
+    "medianStrategyTotalPct": 232,
+    "medianBuyHoldTotalPct": 1140.2,
     "holdingPeriod": {
-      "medianDays": 57,
-      "p90Days": 180,
+      "medianDays": 53,
+      "p90Days": 171,
       "maxHoldingDays": 252,
       "byBarrier": {
         "PROFIT": {
-          "count": 715,
-          "sharePct": 42.2,
-          "medianDays": 78
+          "count": 686,
+          "sharePct": 41.4,
+          "medianDays": 77
         },
         "STOP": {
-          "count": 903,
-          "sharePct": 53.3,
-          "medianDays": 29
+          "count": 910,
+          "sharePct": 55,
+          "medianDays": 28
         },
         "TIME": {
-          "count": 77,
-          "sharePct": 4.5,
+          "count": 60,
+          "sharePct": 3.6,
           "medianDays": 252
         },
         "TREND_BREAK": {
@@ -144,16 +144,72 @@
         }
       }
     },
+    "assumptions": [
+      "Fills at the open 1 session(s) after the signal close, never at the signal close itself.",
+      "0.2% round-trip cost charged on every strategy trade; buy-and-hold is charged it once.",
+      "Entries only while QQQ is above its own 200-day average."
+    ],
+    "roundTripCostPct": 0.2,
+    "entryDelayDays": 1,
+    "requireBenchRegime": true,
+    "benchmark": "QQQ",
+    "sensitivity": {
+      "noRegimeFilter": {
+        "label": "No benchmark regime filter",
+        "trades": 1713,
+        "winRatePct": 45.5,
+        "meanExcessPerTradePct": 1.13,
+        "medianHoldDays": 55,
+        "stopSharePct": 54.2,
+        "tickersBeatingBuyAndHold": 4
+      },
+      "noCosts": {
+        "label": "Zero friction (what the old figures assumed)",
+        "trades": 1662,
+        "winRatePct": 46,
+        "meanExcessPerTradePct": 2.02,
+        "medianHoldDays": 54,
+        "stopSharePct": 53.5,
+        "tickersBeatingBuyAndHold": 5
+      },
+      "trailingExit": {
+        "label": "Trailing 30-week exit, no profit target",
+        "trades": 976,
+        "winRatePct": 41.9,
+        "meanExcessPerTradePct": 6.59,
+        "medianHoldDays": 58,
+        "stopSharePct": 29.6,
+        "tickersBeatingBuyAndHold": 5
+      },
+      "shortTimeBarrier": {
+        "label": "120-day time barrier",
+        "trades": 1814,
+        "winRatePct": 47.9,
+        "meanExcessPerTradePct": 1.01,
+        "medianHoldDays": 53,
+        "stopSharePct": 49,
+        "tickersBeatingBuyAndHold": 4
+      },
+      "spyBenchmark": {
+        "label": "Benchmarked against SPY instead of QQQ",
+        "trades": 1678,
+        "winRatePct": 45.4,
+        "meanExcessPerTradePct": 2.96,
+        "medianHoldDays": 55,
+        "stopSharePct": 54.1,
+        "tickersBeatingBuyAndHold": 3
+      }
+    },
     "medianCagr": {
-      "strategy": 9.21,
+      "strategy": 8.9,
       "buyHold": 15.7
     },
     "medianMaxDrawdown": {
-      "strategy": 56.35,
+      "strategy": 56.91,
       "buyHold": 66.37
     },
-    "namesWithShallowerDrawdown": 42,
-    "namesWithHigherCagr": 6,
+    "namesWithShallowerDrawdown": 40,
+    "namesWithHigherCagr": 5,
     "survivorshipBias": "The universe is today's large caps, which by construction survived. Buy-and-hold is flattered; the comparison is directional, not precise."
   }
 }
