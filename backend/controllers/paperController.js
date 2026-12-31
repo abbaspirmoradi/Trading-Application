@@ -1,6 +1,6 @@
 import { createPaperTrade, listPaperTrades } from '../data/store.js';
-import { resolveOpenTrades, summarise } from '../engine/PaperTrading.js';
-import { BARRIERS } from '../config/constants.js';
+import { resolveOpenTrades, summarise, rankCalibration } from '../engine/PaperTrading.js';
+import { BARRIERS, COSTS } from '../config/constants.js';
 
 const ownerOf = (req) => req.user.id;
 
@@ -37,6 +37,8 @@ export async function openPaperTrade(req, res, next) {
       compositeScore: num(p.compositeScore),
       probabilityOfProfit: num(p.probabilityOfProfit),
       horizon: BARRIERS.horizon,
+      source: 'MANUAL',
+      costPct: COSTS.roundTripPct,
     });
 
     res.status(201).json({ ok: true, trade });
@@ -51,7 +53,7 @@ export async function getPaperLedger(req, res, next) {
   try {
     const owner = ownerOf(req);
     const resolution = await resolveOpenTrades(owner);
-    const trades = await listPaperTrades(owner);
+    const trades = await listPaperTrades(owner, { source: 'MANUAL' });
     res.json({
       ok: true,
       resolution,
@@ -59,6 +61,30 @@ export async function getPaperLedger(req, res, next) {
       horizon: BARRIERS.horizon,
       maxHoldingDays: BARRIERS.maxHoldingDays,
       trades,
+    });
+  } catch (err) { next(err); }
+}
+
+/**
+ * The shadow ledger: every pick the screen has made, traded automatically.
+ * Unlike the manual ledger it measures the app's selection, not the user's
+ * selection from it — and it is the only place the rank order gets tested.
+ */
+export async function getShadowLedger(req, res, next) {
+  try {
+    const owner = ownerOf(req);
+    const resolution = await resolveOpenTrades(owner);
+    const trades = await listPaperTrades(owner, { source: 'SHADOW', limit: 5000 });
+    res.json({
+      ok: true,
+      resolution,
+      stats: summarise(trades),
+      rankCalibration: rankCalibration(trades),
+      costPct: COSTS.roundTripPct,
+      horizon: BARRIERS.horizon,
+      maxHoldingDays: BARRIERS.maxHoldingDays,
+      // The list is for display; the statistics above use every trade.
+      trades: trades.slice(0, 100),
     });
   } catch (err) { next(err); }
 }

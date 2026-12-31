@@ -75,6 +75,7 @@ export const api = {
   // --- paper trading ---
   paperLedger: () => request('/portfolio/paper'),
   openPaperTrade: (pick) => request('/portfolio/paper', { method: 'POST', body: pick }),
+  shadowLedger: () => request('/portfolio/paper/shadow'),
 
   // --- advisor & screener ---
   reviewPortfolio: (activeAgents) =>

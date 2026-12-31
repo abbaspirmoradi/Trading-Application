@@ -15,6 +15,15 @@ import mongoose from 'mongoose';
  */
 const PaperTradeSchema = new mongoose.Schema({
   owner: { type: String, required: true, index: true },
+  // MANUAL: the user clicked "Paper trade". SHADOW: recorded automatically for
+  // every pick on every screen, so the ledger tests the app's selection rather
+  // than the user's selection from it.
+  source: { type: String, enum: ['MANUAL', 'SHADOW'], default: 'MANUAL', index: true },
+  // Position in the picks list when recorded — what rank calibration buckets on.
+  rank: Number,
+  // Round-trip friction fixed when the trade is opened, so a later change to
+  // the default cannot silently restate past results. Absent = gross.
+  costPct: Number,
   ticker: { type: String, required: true, uppercase: true, index: true },
   status: { type: String, enum: ['PENDING', 'OPEN', 'CLOSED'], default: 'PENDING', index: true },
 

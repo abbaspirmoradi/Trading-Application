@@ -777,3 +777,123 @@ test('Backtest: barriers are anchored to the fill, so R is measured from what yo
   const impliedR = (t.exitPrice - t.entryPrice) / (t.entryPrice - expectedStop);
   assert.ok(Math.abs(t.rMultiple - impliedR) < 0.05, `R ${t.rMultiple} does not match the fill-anchored stop`);
 });
+
+/* ---------------------------- shadow ledger --------------------------- */
+
+const shadowPick = (ticker, over = {}) => ({
+  ticker, entryTrigger: 100, stopLoss: 90, profitTarget: 130, suggestedShares: 10,
+  price: 98, rankScore: 70, stage: 2, rsRating: 85, ...over,
+});
+
+test('Shadow: an order bar that gaps above the trigger fills at its open', async () => {
+  const { advance } = await import('../engine/PaperTrading.js');
+  const trade = { status: 'PENDING', pickedAt: '2026-01-01', triggerPrice: 100, stopPrice: 90, profitTarget: 130 };
+  const p = advance(trade, [{ date: '2026-01-02', open: 104, high: 106, low: 103, close: 105, volume: 1e6 }]);
+  assert.equal(p.status, 'OPEN');
+  assert.equal(p.entryPrice, 104, 'a gap through a resting buy-stop fills at the open, not the skipped trigger');
+});
+
+test('Shadow: the trade\'s own costPct makes the result net; absent means gross', async () => {
+  const { advance } = await import('../engine/PaperTrading.js');
+  const base = { status: 'OPEN', pickedAt: '2026-01-01', entryDate: '2026-01-02', entryPrice: 100, triggerPrice: 100, stopPrice: 90, profitTarget: 120 };
+  const bars = [bar('2026-01-02', 100, 100), { date: '2026-01-03', open: 110, high: 121, low: 109, close: 120, volume: 1e6 }];
+  const gross = advance(base, bars);
+  const net = advance({ ...base, costPct: 0.2 }, bars);
+  assert.equal(gross.returnPct, 20, 'legacy trades without costPct must resolve exactly as before');
+  assert.ok(net.returnPct < gross.returnPct && net.returnPct > 19.6, `net ${net.returnPct} should be ~0.2-0.25 below gross`);
+});
+
+test('Shadow: every pick is recorded once, with its rank, and repeats are not duplicated', async () => {
+  const { recordShadowTrades } = await import('../engine/PaperTrading.js');
+  const { listPaperTrades } = await import('../data/store.js');
+  const owner = 'shadow-owner-1';
+
+  const first = await recordShadowTrades(owner, [shadowPick('AAA'), shadowPick('BBB'), shadowPick('CCC')], '2026-01-01');
+  assert.equal(first.recorded, 3);
+
+  // Next screen: AAA and BBB still listed, DDD new. Only DDD may be added.
+  const second = await recordShadowTrades(owner, [shadowPick('BBB'), shadowPick('DDD'), shadowPick('AAA')], '2026-01-02');
+  assert.equal(second.recorded, 1, 'a name still open must not be counted again on every re-screen');
+  assert.equal(second.alreadyOpen, 2);
+
+  const rows = await listPaperTrades(owner, { source: 'SHADOW' });
+  assert.equal(rows.length, 4);
+  assert.equal(rows.find((t) => t.ticker === 'DDD').rank, 2, 'rank is the position in the list when recorded');
+  assert.ok(rows.every((t) => t.source === 'SHADOW' && t.costPct > 0), 'shadow trades are net of the configured cost');
+});
+
+test('Shadow: an impossible order is skipped, not recorded', async () => {
+  const { recordShadowTrades } = await import('../engine/PaperTrading.js');
+  const out = await recordShadowTrades('shadow-owner-2', [
+    shadowPick('BAD1', { entryTrigger: null }),
+    shadowPick('BAD2', { stopLoss: 105 }),     // stop above the trigger
+    shadowPick('BAD3', { profitTarget: 95 }),  // target below the trigger
+    shadowPick('GOOD'),
+  ]);
+  assert.equal(out.invalid, 3);
+  assert.equal(out.recorded, 1);
+});
+
+test('Shadow: the manual and shadow ledgers do not mix', async () => {
+  const { recordShadowTrades } = await import('../engine/PaperTrading.js');
+  const { createPaperTrade, listPaperTrades } = await import('../data/store.js');
+  const owner = 'shadow-owner-3';
+  await recordShadowTrades(owner, [shadowPick('AUTO')]);
+  // A legacy manual row written before `source` existed.
+  await createPaperTrade({ owner, ticker: 'MINE', status: 'PENDING', triggerPrice: 100, stopPrice: 90, profitTarget: 130, shares: 5 });
+
+  assert.deepEqual((await listPaperTrades(owner, { source: 'MANUAL' })).map((t) => t.ticker), ['MINE'],
+    'a row with no source is a manual trade, and shadow rows must not appear in the manual ledger');
+  assert.deepEqual((await listPaperTrades(owner, { source: 'SHADOW' })).map((t) => t.ticker), ['AUTO']);
+});
+
+test('Shadow: the benchmark leg lines up on the last bar on or before each date', async () => {
+  const { benchReturnPct } = await import('../engine/PaperTrading.js');
+  const bench = [
+    { date: '2026-01-02', close: 100 },
+    { date: '2026-01-05', close: 102 },
+    { date: '2026-01-06', close: 110 },
+  ];
+  assert.equal(benchReturnPct(bench, '2026-01-02', '2026-01-06'), 10);
+  // Entry on a benchmark holiday uses the previous close.
+  assert.equal(benchReturnPct(bench, '2026-01-03', '2026-01-05'), 2);
+  assert.equal(benchReturnPct(bench, '2025-12-01', '2026-01-05'), null, 'a window the benchmark does not cover is unknown, not zero');
+});
+
+const closedShadow = (rank, returnPct) => ({
+  status: 'CLOSED', barrierHit: returnPct > 0 ? 'TARGET' : 'STOP', rank, returnPct, rMultiple: returnPct / 10, benchReturnPct: 1,
+});
+
+test('Rank calibration: too few trades is reported as untested, not as a verdict', async () => {
+  const { rankCalibration } = await import('../engine/PaperTrading.js');
+  const r = rankCalibration([closedShadow(1, 5), closedShadow(8, -3)]);
+  assert.equal(r.verdict, 'INSUFFICIENT');
+  assert.equal(r.ci95, null);
+  assert.match(r.explanation, /unordered/);
+});
+
+test('Rank calibration: detects a ranking that works, one that is noise, and one that is inverted', async () => {
+  const { rankCalibration } = await import('../engine/PaperTrading.js');
+  const many = (rank, rets) => rets.map((x) => closedShadow(rank, x));
+  const wobble = (centre) => Array.from({ length: 20 }, (_, i) => centre + ((i % 5) - 2));
+
+  const works = rankCalibration([...many(1, wobble(8)), ...many(9, wobble(-2))]);
+  assert.equal(works.verdict, 'RANK_PREDICTS');
+  assert.ok(works.ci95[0] > 0);
+
+  const noise = rankCalibration([...many(2, wobble(1)), ...many(8, wobble(1))]);
+  assert.equal(noise.verdict, 'NO_DIFFERENCE', 'equal outcomes must not be called a working ranking');
+
+  const inverted = rankCalibration([...many(1, wobble(-4)), ...many(10, wobble(6))]);
+  assert.equal(inverted.verdict, 'RANK_INVERTED');
+});
+
+test('Rank calibration: unfilled orders and trades without a rank are left out', async () => {
+  const { rankCalibration } = await import('../engine/PaperTrading.js');
+  const r = rankCalibration([
+    { status: 'CLOSED', barrierHit: 'UNFILLED', rank: 1, returnPct: 0, rMultiple: 0 },
+    { ...closedShadow(null, 5) },
+    closedShadow(1, 5),
+  ]);
+  assert.equal(r.buckets.find((b) => b.id === 'top').filled, 1);
+});

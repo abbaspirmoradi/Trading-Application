@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import api from '../services/api.js';
 import PaperLedger from './PaperLedger.jsx';
+import ShadowLedger from './ShadowLedger.jsx';
 import { useAgents } from '../context/AgentContext.jsx';
 
 const TONE_STYLE = {
@@ -302,6 +303,7 @@ export default function DailyPicks({ onAnalyse }) {
         )}
       </div>
 
+      <ShadowLedger refreshKey={screen?.generatedAt} />
       <PaperLedger refreshKey={ledgerKey} />
     </div>
   );

@@ -283,13 +283,25 @@ export async function createPaperTrade(trade) {
   return (await PaperTrade.create(trade)).toJSON();
 }
 
-export async function listPaperTrades(owner, { status, limit = 500 } = {}) {
+/**
+ * `source` is MANUAL or SHADOW. Rows written before the field existed have no
+ * source at all and are manual, so MANUAL matches "anything but SHADOW".
+ * `openOnly` matters for the resolver: a plain newest-N read would silently
+ * stop resolving old open trades once enough newer ones had accumulated.
+ */
+export async function listPaperTrades(owner, { status, source, openOnly = false, limit = 500 } = {}) {
+  const sourceOk = (t) => !source || (source === 'SHADOW' ? t.source === 'SHADOW' : t.source !== 'SHADOW');
   if (!isDbConnected()) {
     return memory.paperTrades
-      .filter((t) => t.owner === owner && (!status || t.status === status))
+      .filter((t) => t.owner === owner && (!status || t.status === status) && (!openOnly || t.status !== 'CLOSED') && sourceOk(t))
       .slice(0, limit);
   }
-  const q = { owner, ...(status ? { status } : {}) };
+  const q = {
+    owner,
+    ...(status ? { status } : {}),
+    ...(openOnly ? { status: { $ne: 'CLOSED' } } : {}),
+    ...(source ? { source: source === 'SHADOW' ? 'SHADOW' : { $ne: 'SHADOW' } } : {}),
+  };
   return (await PaperTrade.find(q).sort({ createdAt: -1 }).limit(limit)).map((d) => d.toJSON());
 }
 

@@ -17,6 +17,7 @@ import { clamp } from '../lib/stats.js';
 import { loadCalibration } from './Caveats.js';
 import { buildSnapshot, diffSnapshots } from './PickChurn.js';
 import { savePickSnapshot, latestPickSnapshot } from '../data/store.js';
+import { recordShadowTrades } from './PaperTrading.js';
 
 const CACHE_TTL_MS = 15 * 60_000;
 const cache = new Map();
@@ -91,7 +92,7 @@ export function expectedHold({ atrPercent, medianAtrPercent, holdingPeriod }) {
     volatilityScale: Number(scale.toFixed(2)),
     byBarrier: holdingPeriod.byBarrier ?? null,
     basis: [
-      `Median hold across ${BARRIERS.maxHoldingDays}-day backtested trades is ${holdingPeriod.medianDays} days`,
+      `Backtested trades were held a median ${holdingPeriod.medianDays} days (ceiling ${maxDays})`,
       atrPercent ? `this name's ATR is ${atrPercent}% of price, scaling that to ~${typicalDays} days` : null,
       stop?.count ? `${stop.sharePct}% of exits are stops, median ${stop.medianDays} days` : null,
       time?.count ? `${time.sharePct}% run to the ${maxDays}-day time barrier` : null,
@@ -233,6 +234,9 @@ export async function screenUniverse({
       const previous = await latestPickSnapshot(owner);
       value.churn = diffSnapshots(previous, snapshot);
       await savePickSnapshot(snapshot);
+      // Every pick becomes a shadow trade, so the forward record tests the
+      // whole list rather than whichever names the user chose to click.
+      value.shadow = await recordShadowTrades(owner, value.picks, value.generatedAt);
     } catch (err) {
       // A screen is still useful without its history; never fail the whole run
       // because the snapshot could not be stored.

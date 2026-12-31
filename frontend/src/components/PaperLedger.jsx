@@ -66,7 +66,7 @@ export default function PaperLedger({ refreshKey = 0 }) {
           <p className="text-xs text-slate-500 leading-relaxed">
             No paper trades yet. Press <span className="text-slate-300">Paper trade</span> on a pick above to rest an
             order at its trigger. It fills only if price actually trades through that level, then resolves against real
-            daily bars — no money, real prices. This is the only forward test the system has.
+            daily bars — no money, real prices. This ledger tracks only the trades you choose; the forward test above records every pick automatically.
           </p>
         )}
 
@@ -131,7 +131,7 @@ export default function PaperLedger({ refreshKey = 0 }) {
   );
 }
 
-function Stat({ label, value, tone = 'flat', hint }) {
+export function Stat({ label, value, tone = 'flat', hint }) {
   const color = { pos: 'text-emerald-400', neg: 'text-rose-400', flat: 'text-slate-100' }[tone];
   return (
     <div className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800">

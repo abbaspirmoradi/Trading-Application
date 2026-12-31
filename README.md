@@ -468,6 +468,47 @@ These come from `strategyValidation.holdingPeriod` in `config/calibration.json`.
 `npm run calibrate` has been run against the current barrier profile, the card says the
 holding period is **not yet calibrated** rather than estimating one.
 
+### Forward test: every pick, automatically
+
+The **Forward Test** panel on the Daily Picks tab is a shadow ledger. Each time the screen
+runs for a signed-in user, every pick is recorded as a simulated buy-stop at its trigger,
+then resolved against real daily bars with the same rules as the backtest:
+
+- **Fills are honest.** An order fills only when a later session trades through the
+  trigger, never on the pick date itself. A session that opens above the trigger gapped
+  through it and fills at that open. Unfilled orders expire after 20 sessions and are
+  reported separately, not as break-even trades.
+- **Exits are honest.** A bar touching both barriers counts as the stop, and a bar opening
+  beyond a barrier exits at the open.
+- **Returns are net.** Each trade stores the round-trip cost it was opened under
+  (`costPct`, 0.20% by default), so changing the default later cannot restate old results.
+- **Every closed trade has a QQQ leg** over its own entry-to-exit window, so its excess is
+  in the same units as the backtest headline (+1.05% per trade, not significant).
+- **One open shadow trade per name.** A name that stays on the list for a month is counted
+  once, at the rank it held when it was first recorded, and repeated Re-screen clicks add
+  nothing.
+
+The main question it answers is **whether rank 1 beats rank 10.** Resolved trades are grouped
+into ranks 1–3, 4–6 and 7+, and the top group is compared with the bottom group using a
+bootstrap interval:
+
+| Verdict | Meaning |
+|---|---|
+| `INSUFFICIENT` | Fewer than 15 resolved trades in the top or bottom bucket. The order is untested; read the list as unordered. |
+| `NO_DIFFERENCE` | The interval includes zero. So far the order is indistinguishable from noise. |
+| `RANK_PREDICTS` | Top ranks beat bottom ranks and the interval excludes zero. |
+| `RANK_INVERTED` | Lower ranks did better. The ranking points the wrong way. |
+
+This is the only test of the **full agent pipeline**. The pooled backtest tests a
+simplified rule (trend + relative strength), not the ensemble, vetoes and meta-model that
+actually produce the picks. Expect it to take months: at a median hold of ~53 days, 15
+resolved trades per bucket needs several weeks of daily screening before any verdict is
+possible. Manual paper trades (the **Paper Trade Ledger** below it) are kept separate,
+because they measure your selection from the list, not the list itself.
+
+`GET /api/portfolio/paper/shadow` returns the statistics, rank calibration and latest 100
+trades.
+
 ### Why the list changed since last time
 
 Each screen is persisted as a `PickSnapshot` — every analysed name, not only the picks,
