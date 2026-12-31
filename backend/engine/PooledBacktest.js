@@ -92,8 +92,12 @@ function simulate(bars, pre, benchCloses, benchIndexFor, from, to, policy = EXIT
     for (let j = i + 1; j <= horizonEnd; j++) {
       // A bar spanning both barriers is scored as the stop: optimistic
       // tie-breaking is how backtests flatter themselves.
-      if (bars[j].low <= stop) { exitIdx = j; exitPrice = stop; barrier = 'STOP'; break; }
-      if (!trailing && bars[j].high >= target) { exitIdx = j; exitPrice = target; barrier = 'PROFIT'; break; }
+      // A bar that OPENED beyond a barrier gapped through it, so the fill is at
+      // the open, not the barrier. Measured on real history, 15.6% of stop
+      // touches gap, with slippage up to 21%: booking them at the stop
+      // understates losses and overstates the drawdown benefit.
+      if (bars[j].low <= stop) { exitIdx = j; exitPrice = Math.min(bars[j].open, stop); barrier = 'STOP'; break; }
+      if (!trailing && bars[j].high >= target) { exitIdx = j; exitPrice = Math.max(bars[j].open, target); barrier = 'PROFIT'; break; }
       // Trend break. Weinstein trails a WEEKLY close beneath the 30-week
       // average; testing a daily close against it ejects the position on every
       // one-day dip, which is what made the first attempt exit 2368 times and

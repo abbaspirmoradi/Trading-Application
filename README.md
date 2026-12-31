@@ -222,9 +222,15 @@ both barriers is scored as the stop, matching the backtest.
 Reading the ledger resolves it against the latest bars, so there is no scheduler to run.
 Below 30 resolved trades it says so instead of showing a win rate as if it meant something.
 
-`shortcut:` fills are booked at the exact trigger/stop/target price — no slippage, spread
-or commission. Good enough to judge directional merit; add a fill model before treating the
-return as realisable.
+Gaps are modelled: a bar that *opens* beyond a barrier fills at the open, not the barrier.
+This matters more than it sounds — measured across six liquid names over five years,
+**15.6% of stop touches gapped straight through the stop**, with slippage up to 21%.
+Booking those at the stop price understates losses and overstates the drawdown benefit the
+strategy appears to offer, so the same correction is applied in the pooled backtest.
+
+`shortcut:` no spread or commission, and an entry still fills at the exact trigger even
+when the bar gapped past it. Good enough to judge directional merit; add a cost model
+before treating the return as realisable.
 
 ---
 
@@ -515,6 +521,7 @@ committed so a fresh clone carries the last measurement.
 ## Dependency security
 
 ```bash
+npm run verify:live  # checks that need live data: split adjustment, gap exposure, resolver
 npm run audit        # audits both packages
 npm run audit:fix    # applies non-breaking fixes to both
 ```

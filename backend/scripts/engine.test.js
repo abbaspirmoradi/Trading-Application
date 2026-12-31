@@ -546,3 +546,28 @@ test('Paper: back-dated trades resolve against real history', async () => {
     assert.ok(Math.abs(p.returnPct - expected) < 0.01, `return ${p.returnPct} does not match the fill arithmetic`);
   }
 });
+
+test('Paper: a gap through the stop fills at the open, not the stop', async () => {
+  const { advance } = await import('../engine/PaperTrading.js');
+  const trade = { status: 'OPEN', pickedAt: '2026-01-01', entryDate: '2026-01-02', entryPrice: 100, triggerPrice: 100, stopPrice: 90, profitTarget: 130 };
+  // Opens at 82 — straight through the 90 stop overnight.
+  const p = advance(trade, [bar('2026-01-02', 100, 100), { date: '2026-01-03', open: 82, high: 84, low: 80, close: 83, volume: 1e6 }]);
+  assert.equal(p.barrierHit, 'STOP');
+  assert.equal(p.exitPrice, 82, 'a gapped stop must fill at the open, not the stop price');
+  assert.equal(p.returnPct, -18, 'the real loss is 18%, not the 10% the stop implies');
+});
+
+test('Paper: a gap through the target fills at the open too', async () => {
+  const { advance } = await import('../engine/PaperTrading.js');
+  const trade = { status: 'OPEN', pickedAt: '2026-01-01', entryDate: '2026-01-02', entryPrice: 100, triggerPrice: 100, stopPrice: 90, profitTarget: 120 };
+  const p = advance(trade, [bar('2026-01-02', 100, 100), { date: '2026-01-03', open: 128, high: 130, low: 126, close: 129, volume: 1e6 }]);
+  assert.equal(p.barrierHit, 'TARGET');
+  assert.equal(p.exitPrice, 128, 'a favourable gap should be modelled as well, not truncated to the target');
+});
+
+test('Paper: a stop touched intraday without a gap still fills at the stop', async () => {
+  const { advance } = await import('../engine/PaperTrading.js');
+  const trade = { status: 'OPEN', pickedAt: '2026-01-01', entryDate: '2026-01-02', entryPrice: 100, triggerPrice: 100, stopPrice: 90, profitTarget: 130 };
+  const p = advance(trade, [bar('2026-01-02', 100, 100), { date: '2026-01-03', open: 99, high: 100, low: 88, close: 95, volume: 1e6 }]);
+  assert.equal(p.exitPrice, 90, 'no gap, so the stop should fill at the stop');
+});
