@@ -11,6 +11,7 @@ import AnalysisLog from '../models/AnalysisLog.js';
 import AgentModel from '../models/Agent.js';
 import User from '../models/User.js';
 import PaperTrade from '../models/PaperTrade.js';
+import PickSnapshot from '../models/PickSnapshot.js';
 import { isDbConnected } from '../config/db.js';
 import { listAgents } from '../agents/index.js';
 
@@ -34,6 +35,7 @@ const memory = {
   users: new Map(), // email -> user record
   logs: [],
   paperTrades: [],
+  pickSnapshots: [],
   agents: listAgents().map((a) => ({
     ...a,
     performance: { rollingSharpe30d: 0, brierScore: 0.25, callsMade: 0, callsCorrect: 0 },
@@ -305,4 +307,37 @@ export async function savePaperTrades(patches) {
     updateOne: { filter: { _id: id }, update: { $set: patch } },
   })));
   return patches.length;
+}
+
+/* --------------------------- pick snapshots -------------------------- */
+
+// Enough history for churn and rank persistence without unbounded growth in
+// the no-database mode.
+const SNAPSHOT_KEEP = 60;
+
+export async function savePickSnapshot(snapshot) {
+  if (!isDbConnected()) {
+    const row = { ...snapshot, _id: `snap-${nextId++}` };
+    memory.pickSnapshots.unshift(row);
+    memory.pickSnapshots.length = Math.min(memory.pickSnapshots.length, SNAPSHOT_KEEP);
+    return row;
+  }
+  return (await PickSnapshot.create(snapshot)).toJSON();
+}
+
+/** The most recent snapshot for an owner, or null on the very first run. */
+export async function latestPickSnapshot(owner) {
+  if (!isDbConnected()) {
+    return memory.pickSnapshots.find((s) => s.owner === owner) ?? null;
+  }
+  const doc = await PickSnapshot.findOne({ owner }).sort({ generatedAt: -1 });
+  return doc ? doc.toJSON() : null;
+}
+
+/** Newest first. Used for rank-persistence over the last few runs. */
+export async function listPickSnapshots(owner, { limit = 20 } = {}) {
+  if (!isDbConnected()) {
+    return memory.pickSnapshots.filter((s) => s.owner === owner).slice(0, limit);
+  }
+  return (await PickSnapshot.find({ owner }).sort({ generatedAt: -1 }).limit(limit)).map((d) => d.toJSON());
 }

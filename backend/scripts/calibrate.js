@@ -146,6 +146,7 @@ const calibration = {
     tickersCompared: bt.versusBuyAndHold.tickersCompared,
     medianStrategyTotalPct: bt.versusBuyAndHold.medianStrategyPct,
     medianBuyHoldTotalPct: bt.versusBuyAndHold.medianBuyHoldPct,
+    holdingPeriod: bt.pooled.holdingPeriod,
     medianCagr: { strategy: med(curves.map((c) => c.strat.cagrPct)), buyHold: med(curves.map((c) => c.bh.cagrPct)) },
     medianMaxDrawdown: { strategy: med(curves.map((c) => c.strat.maxDDPct)), buyHold: med(curves.map((c) => c.bh.maxDDPct)) },
     namesWithShallowerDrawdown: curves.filter((c) => c.strat.maxDDPct < c.bh.maxDDPct).length,
@@ -158,5 +159,12 @@ fs.writeFileSync(OUT, JSON.stringify(calibration, null, 2) + '\n');
 console.log(`\n[calibrate] written to ${path.relative(process.cwd(), OUT)}`);
 console.log(`   per-trade edge significant: ${calibration.strategyValidation.perTradeEdgeSignificant}`);
 console.log(`   beats buy-and-hold on ${calibration.strategyValidation.tickersBeatingBuyAndHold}/${calibration.strategyValidation.tickersCompared} names`);
+const hp = calibration.strategyValidation.holdingPeriod;
+if (hp) {
+  console.log(`   hold: median ${hp.medianDays}d, 90th pct ${hp.p90Days}d, ceiling ${hp.maxHoldingDays}d`);
+  for (const [k, v] of Object.entries(hp.byBarrier)) {
+    if (v.count) console.log(`     ${k.padEnd(11)} ${String(v.sharePct).padStart(5)}% of exits, median ${v.medianDays}d`);
+  }
+}
 console.log(`   median CAGR ${calibration.strategyValidation.medianCagr.strategy}% vs ${calibration.strategyValidation.medianCagr.buyHold}% | max DD ${calibration.strategyValidation.medianMaxDrawdown.strategy}% vs ${calibration.strategyValidation.medianMaxDrawdown.buyHold}%`);
 process.exit(0);

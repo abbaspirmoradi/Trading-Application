@@ -438,6 +438,41 @@ Rank score components (all disclosed per pick):
 Results cache for 15 minutes — a daily screen should behave like one. Screening runs at
 concurrency 4 to avoid rate-limiting the data provider.
 
+### How long to hold a pick
+
+Every pick carries an `expectedHold`, shown as a `~Nd` badge on the row and expanded inside
+the card. Three figures, because one number hides the shape of the outcome:
+
+| Figure | Source |
+|---|---|
+| **Typical hold** | Median holding period of backtested trades, scaled by this name's ATR relative to the universe median — barriers are set in ATR multiples, so a volatile name reaches one in fewer calendar days. The scale is clamped to 0.5–2×. |
+| **Per-barrier split** | What share of exits were stops, profit targets or the time barrier, and the median days to each. Stops resolve fast, the time barrier slowly; the median sits in the trough between them. |
+| **Hard exit** | `BARRIERS.maxHoldingDays` — 252 trading days at the position horizon. Nothing is held past it. |
+
+These come from `strategyValidation.holdingPeriod` in `config/calibration.json`. Until
+`npm run calibrate` has been run against the current barrier profile, the card says the
+holding period is **not yet calibrated** rather than estimating one.
+
+### Why the list changed since last time
+
+Each screen is persisted as a `PickSnapshot` — every analysed name, not only the picks,
+because a name that left can only be explained if the record still holds the row it left
+behind. The next run diffs against it and reports:
+
+- **Turnover %** — the share of the current picks that are new. This is the headline,
+  because it is a property of the *list*: a top ten that reshuffles completely between runs
+  is tracking short-term noise, and at ≥60% the panel says so and turns amber.
+- **Entered / left / moved**, each with the rank-score component that moved most
+  (`probability +12.4`), so a change in position has a named cause rather than appearing
+  arbitrary.
+- **Why a name left** — a stage transition, a newly-triggered veto, an action downgrade, or
+  simply being outranked, distinguished rather than lumped together.
+
+Snapshots are per-user, as are screen caches: position sizing and the portfolio-heat vetoes
+are computed against the caller's own book. An anonymous caller gets a screen with no
+snapshot written and no comparison. The first ever run reports *no comparison* rather than
+zero churn — nothing to compare against is not the same as nothing changed.
+
 ---
 
 ## Backtesting & audit
@@ -467,22 +502,19 @@ measurement is visible as stale.
 
 ### What the calibration found
 
-> Figures below were measured before gap fills were modelled in the drawdown
-> curve. Re-run `npm run calibrate` and treat the drawdown advantage in
-> particular as unconfirmed until then — it was computed assuming every stop
-> filled exactly at the stop price, which real data shows is wrong 16% of the
-> time. (2007–2025, 52 names, position horizon)
+> Measured 2026-12-31 by `npm run calibrate` with gap fills modelled.
+> (2007–2025, 52 names, position horizon)
 
 **The arithmetic is trustworthy.** Heat, R-multiples, correlation, effective bets, sizing
-caps, stop distances — these are measurements of numbers you supplied, covered by 39
+caps, stop distances — these are measurements of numbers you supplied, covered by 59
 tests. Rely on them.
 
 **The composite score overstates its own breadth.** The six voting agents behave like
-**3.1 independent opinions**; the trend-following cluster correlates at r = 0.74–0.86, so
+**2.81 independent opinions**; the trend-following cluster correlates at r = 0.63–0.85, so
 "six agents agree" is mostly one view restated. The decision card shows
-`6 agents ≈ 3.1 independent` under the composite.
+`6 agents ≈ 2.8 independent` under the composite.
 
-**The chart-pattern detector over-fires.** "Double Bottom" is detected in ~70% of the
+**The chart-pattern detector over-fires.** "Double Bottom" is detected in **54%** of the
 universe. A pattern found in most charts carries almost no information; the card says so
 whenever that pattern is the one detected.
 

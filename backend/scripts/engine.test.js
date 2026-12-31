@@ -571,3 +571,121 @@ test('Paper: a stop touched intraday without a gap still fills at the stop', asy
   const p = advance(trade, [bar('2026-01-02', 100, 100), { date: '2026-01-03', open: 99, high: 100, low: 88, close: 95, volume: 1e6 }]);
   assert.equal(p.exitPrice, 90, 'no gap, so the stop should fill at the stop');
 });
+
+/* --------------------- pick snapshots, churn, hold -------------------- */
+
+const pickRow = (ticker, rank, score, components = {}) => ({
+  ticker, rankScore: score, rankComponents: { consensus: 20, probability: 10, ...components },
+  finalAction: 'BUY', compositeScore: 50, probabilityOfProfit: 0.55, stage: 2, rsRating: 80,
+  price: 100, blocked: false,
+});
+
+const screenOf = (picks, watchlist = [], avoid = []) => ({
+  generatedAt: '2026-12-31T00:00:00.000Z',
+  universeSize: 52, analysed: 52, marketBreadth: { tone: 'MIXED' },
+  picks, watchlist, avoid,
+});
+
+test('Churn: the first run reports no comparison, not zero change', async () => {
+  const { buildSnapshot, diffSnapshots } = await import('../engine/PickChurn.js');
+  const snap = buildSnapshot('u1', screenOf([pickRow('AAPL', 1, 70)]));
+  const churn = diffSnapshots(null, snap);
+  assert.equal(churn.firstRun, true);
+  assert.equal(churn.churnPct, null, 'no previous run means churn is unknown, not 0%');
+  assert.equal(churn.entered.length, 0);
+});
+
+test('Churn: ranks the entered, dropped and moved names with a reason', async () => {
+  const { buildSnapshot, diffSnapshots } = await import('../engine/PickChurn.js');
+
+  const prev = buildSnapshot('u1', screenOf([
+    pickRow('AAPL', 1, 70, { probability: 10 }),
+    pickRow('MSFT', 2, 65),
+    pickRow('COST', 3, 60),
+  ]));
+  // AAPL slips to 2, NVDA arrives at 1, COST drops out into Stage 3.
+  const curr = buildSnapshot('u1', screenOf([
+    pickRow('NVDA', 1, 80),
+    pickRow('AAPL', 2, 68, { probability: 22 }),
+    pickRow('MSFT', 3, 64),
+  ], [{ ...pickRow('COST', null, 40), stage: 3, heldBackBy: 'STAGE_3_DISTRIBUTION' }]));
+
+  const churn = diffSnapshots(prev, curr);
+  assert.deepEqual(churn.entered.map((e) => e.ticker), ['NVDA']);
+  assert.deepEqual(churn.dropped.map((d) => d.ticker), ['COST']);
+  assert.match(churn.dropped[0].reason, /Stage 2 to Stage 3/);
+  assert.equal(churn.churnPct, 33, '1 of 3 names is new');
+
+  const aapl = churn.moved.find((m) => m.ticker === 'AAPL');
+  assert.equal(aapl.fromRank, 1);
+  assert.equal(aapl.toRank, 2);
+  assert.equal(aapl.rankDelta, -1, 'a negative delta means it slipped down the list');
+  assert.equal(aapl.because.component, 'probability', 'the component that moved most must be named');
+  assert.equal(aapl.because.delta, 12);
+});
+
+test('Churn: a complete turnover is called out as noise, not as a strong list', async () => {
+  const { buildSnapshot, diffSnapshots } = await import('../engine/PickChurn.js');
+  const prev = buildSnapshot('u1', screenOf([pickRow('AAPL', 1, 70), pickRow('MSFT', 2, 65)]));
+  const curr = buildSnapshot('u1', screenOf([pickRow('NVDA', 1, 72), pickRow('AMD', 2, 66)]));
+  const churn = diffSnapshots(prev, curr);
+  assert.equal(churn.churnPct, 100);
+  assert.match(churn.headline, /noise/i, 'full turnover must be flagged, not reported neutrally');
+});
+
+test('Churn: the snapshot keeps non-picks so a departure can be explained', async () => {
+  const { buildSnapshot } = await import('../engine/PickChurn.js');
+  const snap = buildSnapshot('u1', screenOf([pickRow('AAPL', 1, 70)], [pickRow('COST', null, 40)], [pickRow('INTC', null, -50)]));
+  assert.equal(snap.rows.length, 3, 'picks, watchlist and avoid are all recorded');
+  assert.equal(snap.rows.filter((r) => r.pick).length, 1);
+  assert.equal(snap.rows.find((r) => r.ticker === 'AAPL').rank, 1);
+  assert.equal(snap.rows.find((r) => r.ticker === 'COST').rank, null);
+});
+
+test('Hold: a volatile name is expected to reach a barrier sooner', async () => {
+  const { expectedHold } = await import('../engine/Screener.js');
+  const holdingPeriod = {
+    medianDays: 60, p90Days: 252, maxHoldingDays: 252,
+    byBarrier: { STOP: { count: 800, sharePct: 50, medianDays: 30 }, TIME: { count: 300, sharePct: 18, medianDays: 252 } },
+  };
+  const calm = expectedHold({ atrPercent: 1, medianAtrPercent: 2, holdingPeriod });
+  const wild = expectedHold({ atrPercent: 4, medianAtrPercent: 2, holdingPeriod });
+  assert.ok(wild.typicalDays < calm.typicalDays, 'higher ATR must shorten the expected hold');
+  assert.equal(wild.typicalDays, 30, '2x the median ATR halves the median hold');
+  assert.equal(calm.typicalDays, 120);
+  assert.ok(calm.basis.includes('50%'), 'the stop share belongs in the stated basis');
+});
+
+test('Hold: the scale is capped and never exceeds the time barrier', async () => {
+  const { expectedHold } = await import('../engine/Screener.js');
+  const { BARRIERS } = await import('../config/constants.js');
+  const holdingPeriod = { medianDays: 200, p90Days: 252, maxHoldingDays: 252, byBarrier: {} };
+  const h = expectedHold({ atrPercent: 0.01, medianAtrPercent: 5, holdingPeriod });
+  assert.equal(h.volatilityScale, 2, 'the scale is clamped so one quiet name cannot invent a decade');
+  assert.ok(h.typicalDays <= BARRIERS.maxHoldingDays, 'nothing can be held past the time barrier');
+});
+
+test('Hold: with no calibration it reports the time barrier and says why', async () => {
+  const { expectedHold } = await import('../engine/Screener.js');
+  const h = expectedHold({ atrPercent: 2, medianAtrPercent: 2, holdingPeriod: null });
+  assert.equal(h.typicalDays, null, 'an uncalibrated estimate must be absent, not guessed');
+  assert.match(h.basis, /calibrate/);
+});
+
+test('Churn: snapshots round-trip through the store and are owner-scoped', async () => {
+  const { savePickSnapshot, latestPickSnapshot } = await import('../data/store.js');
+  const { buildSnapshot, diffSnapshots } = await import('../engine/PickChurn.js');
+
+  await savePickSnapshot(buildSnapshot('owner-a', screenOf([pickRow('AAPL', 1, 70)])));
+  await savePickSnapshot(buildSnapshot('owner-b', screenOf([pickRow('TSLA', 1, 70)])));
+
+  // Newest first, so owner-a still sees its own run, not owner-b's.
+  const a = await latestPickSnapshot('owner-a');
+  assert.equal(a.rows.find((r) => r.pick).ticker, 'AAPL', 'one user must not read another user\'s screen');
+  assert.equal(await latestPickSnapshot('owner-nobody'), null);
+
+  const next = buildSnapshot('owner-a', screenOf([pickRow('NVDA', 1, 80), pickRow('AAPL', 2, 69)]));
+  const churn = diffSnapshots(a, next);
+  assert.deepEqual(churn.entered.map((e) => e.ticker), ['NVDA']);
+  assert.equal(churn.dropped.length, 0, 'AAPL only slipped a rank, it did not leave');
+});

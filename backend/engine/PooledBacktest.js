@@ -146,6 +146,9 @@ function summarise(trades) {
   const grossWin = wins.reduce((a, t) => a + t.returnPct, 0);
   const grossLoss = Math.abs(trades.filter((t) => t.returnPct <= 0).reduce((a, t) => a + t.returnPct, 0));
   const avgHold = mean(trades.map((t) => t.holdingDays)) || 1;
+  const medianOf = (xs) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] : null);
+  const holdsFor = (name) => trades.filter((t) => t.barrier === name).map((t) => t.holdingDays);
+  const allHolds = trades.map((t) => t.holdingDays);
 
   return {
     trades: trades.length,
@@ -157,6 +160,24 @@ function summarise(trades) {
     profitFactor: Number((grossLoss ? grossWin / grossLoss : 99).toFixed(2)),
     meanRMultiple: Number(mean(trades.map((t) => t.rMultiple)).toFixed(2)),
     avgHoldingDays: Math.round(avgHold),
+    // How long a position actually lasts, which the average alone hides: stops
+    // resolve fast and the time barrier resolves slowly, so a single mean sits
+    // in a trough between two very different outcomes.
+    holdingPeriod: {
+      medianDays: medianOf(allHolds),
+      p90Days: allHolds.length
+        ? [...allHolds].sort((a, b) => a - b)[Math.min(allHolds.length - 1, Math.floor(allHolds.length * 0.9))]
+        : null,
+      maxHoldingDays: BARRIERS.maxHoldingDays,
+      byBarrier: Object.fromEntries(['PROFIT', 'STOP', 'TIME', 'TREND_BREAK'].map((name) => {
+        const h = holdsFor(name);
+        return [name, {
+          count: h.length,
+          sharePct: Number(((h.length / trades.length) * 100).toFixed(1)),
+          medianDays: medianOf(h),
+        }];
+      })),
+    },
     barriers: {
       PROFIT: trades.filter((t) => t.barrier === 'PROFIT').length,
       STOP: trades.filter((t) => t.barrier === 'STOP').length,

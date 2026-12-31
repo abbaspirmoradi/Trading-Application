@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Sparkles, Loader2, RefreshCw, Eye, Ban, ChevronDown, ChevronRight, Gauge, Plus, Check, ClipboardList,
+  History, ArrowUp, ArrowDown, Clock, LogIn, LogOut,
 } from 'lucide-react';
 import api from '../services/api.js';
 import PaperLedger from './PaperLedger.jsx';
@@ -133,6 +134,8 @@ export default function DailyPicks({ onAnalyse }) {
               <p className="text-[11px] text-slate-300 leading-relaxed">{screen.marketBreadth.interpretation}</p>
             </div>
 
+            {screen.churn && <ChurnPanel churn={screen.churn} />}
+
             {/* Picks */}
             {screen.picks.length === 0 ? (
               <div className="py-8 text-center">
@@ -178,6 +181,14 @@ export default function DailyPicks({ onAnalyse }) {
                           <span className="text-[10.5px] text-slate-500">R:R <span className="text-slate-300 tabular-nums">{p.riskRewardRatio}</span></span>
                           {p.pattern && <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">{p.pattern}</span>}
                           {p.freshBreakout && <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300">fresh breakout</span>}
+                          {p.expectedHold?.typicalDays && (
+                            <span
+                              className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 flex items-center gap-1"
+                              title={p.expectedHold.basis}
+                            >
+                              <Clock className="w-3 h-3" />~{p.expectedHold.typicalDays}d
+                            </span>
+                          )}
                         </div>
                       </button>
 
@@ -191,6 +202,8 @@ export default function DailyPicks({ onAnalyse }) {
                             <Field label="Allocation" value={usd(p.allocationDollar)} />
                             <Field label="P(profit)" value={`${(p.probabilityOfProfit * 100).toFixed(0)}%`} />
                           </div>
+
+                          {p.expectedHold && <HoldPanel hold={p.expectedHold} />}
 
                           {p.rationale?.length > 0 && (
                             <ul className="space-y-1">
@@ -300,6 +313,120 @@ function Field({ label, value, tone = 'flat' }) {
     <div>
       <div className="stat-label">{label}</div>
       <div className={`text-sm font-semibold tabular-nums ${color}`}>{value}</div>
+    </div>
+  );
+}
+
+/**
+ * How long this pick is likely to last. The distribution is shown rather than
+ * only the point estimate, because the two common outcomes — a fast stop and a
+ * slow run to the time barrier — sit either side of the median, not on it.
+ */
+function HoldPanel({ hold }) {
+  const bars = Object.entries(hold.byBarrier ?? {}).filter(([, v]) => v.count);
+
+  return (
+    <div className="p-2.5 rounded-lg bg-slate-950/50 border border-slate-800/70">
+      <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+        <Clock className="w-3.5 h-3.5 text-slate-400" />
+        <span className="text-[11px] font-semibold text-slate-300">
+          {hold.typicalDays
+            ? <>Typical hold <span className="text-slate-100 tabular-nums">{hold.typicalDays} trading days</span></>
+            : 'Holding period not yet calibrated'}
+        </span>
+        <span className="text-[10px] text-slate-500 tabular-nums">
+          hard exit at {hold.maxDays}d
+        </span>
+      </div>
+
+      {bars.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 mb-1.5">
+          {bars.map(([name, v]) => (
+            <span key={name} className="px-1.5 py-0.5 rounded bg-slate-800/70 text-[10px] text-slate-400 tabular-nums">
+              {name.toLowerCase().replace('_', ' ')} {v.sharePct}% · median {v.medianDays}d
+            </span>
+          ))}
+        </div>
+      )}
+
+      <p className="text-[10.5px] text-slate-500 leading-relaxed">{hold.basis}</p>
+    </div>
+  );
+}
+
+/**
+ * What changed since the previous screen. The turnover rate is the headline,
+ * because a list that reshuffles completely between runs is tracking noise —
+ * that is a property of the list, not of any one name in it.
+ */
+function ChurnPanel({ churn }) {
+  if (churn.unavailable) return null;
+
+  const severe = churn.churnPct >= 60;
+
+  return (
+    <div className={`p-3 rounded-lg border ${
+      severe ? 'bg-amber-950/25 border-amber-800/50' : 'bg-slate-900/40 border-slate-800/70'
+    }`}>
+      <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+        <History className={`w-3.5 h-3.5 ${severe ? 'text-amber-300' : 'text-slate-400'}`} />
+        <span className={`text-xs font-semibold ${severe ? 'text-amber-200' : 'text-slate-300'}`}>
+          {churn.firstRun ? 'No previous screen' : `Turnover ${churn.churnPct}%`}
+        </span>
+        {!churn.firstRun && (
+          <span className="text-[10px] text-slate-500 tabular-nums">
+            vs the run {churn.hoursSincePrevious < 1
+              ? `${Math.round(churn.hoursSincePrevious * 60)} min ago`
+              : `${churn.hoursSincePrevious}h ago`}
+          </span>
+        )}
+      </div>
+
+      <p className="text-[11px] text-slate-300 leading-relaxed">{churn.headline}</p>
+
+      {(churn.entered.length > 0 || churn.dropped.length > 0 || churn.moved.length > 0) && (
+        <div className="mt-2 space-y-1">
+          {churn.entered.map((e) => (
+            <ChurnRow key={`in-${e.ticker}`} icon={<LogIn className="w-3 h-3 text-emerald-400" />} ticker={e.ticker}
+              detail={<>entered at <span className="text-slate-300">#{e.rank}</span> — previously {e.previously}</>}
+              because={e.because} />
+          ))}
+          {churn.dropped.map((d) => (
+            <ChurnRow key={`out-${d.ticker}`} icon={<LogOut className="w-3 h-3 text-rose-400" />} ticker={d.ticker}
+              detail={<>left from <span className="text-slate-300">#{d.wasRank}</span> — {d.reason}</>}
+              because={d.because} />
+          ))}
+          {churn.moved.map((m) => (
+            <ChurnRow key={`mv-${m.ticker}`}
+              icon={m.rankDelta > 0
+                ? <ArrowUp className="w-3 h-3 text-emerald-400" />
+                : <ArrowDown className="w-3 h-3 text-amber-400" />}
+              ticker={m.ticker}
+              detail={<>#{m.fromRank} → <span className="text-slate-300">#{m.toRank}</span> ({m.scoreDelta > 0 ? '+' : ''}{m.scoreDelta} score)</>}
+              because={m.because} />
+          ))}
+          {churn.held.length > 0 && (
+            <p className="text-[10px] text-slate-600 pt-0.5">
+              Unchanged: {churn.held.join(', ')}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ChurnRow({ icon, ticker, detail, because }) {
+  return (
+    <div className="flex items-center gap-2 text-[10.5px] flex-wrap">
+      {icon}
+      <span className="font-semibold text-slate-200 w-12">{ticker}</span>
+      <span className="text-slate-500">{detail}</span>
+      {because && (
+        <span className="px-1.5 py-0.5 rounded bg-slate-800/70 text-[9.5px] text-slate-400 tabular-nums">
+          {because.component} {because.delta > 0 ? '+' : ''}{because.delta}
+        </span>
+      )}
     </div>
   );
 }

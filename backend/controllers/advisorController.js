@@ -53,7 +53,12 @@ export async function dailyPicks(req, res, next) {
       : { equity: 100000, cash: 100000, positions: [] };
 
     const performanceWeights = await getPerformanceWeights();
-    const screen = await screenUniverse({ universe, activeAgentIds, portfolio, performanceWeights, limit, force });
+    const screen = await screenUniverse({
+      universe, activeAgentIds, portfolio, performanceWeights, limit, force,
+      // Churn history is per-user; an anonymous caller gets a screen with no
+      // snapshot written and no comparison.
+      owner: req.user?.id ?? null,
+    });
     res.json({ ok: true, screen });
   } catch (err) { next(err); }
 }

@@ -11,9 +11,12 @@
 import { runAnalysis } from './ManagerOrchestrator.js';
 import { buildMarketContext } from '../data/marketDataService.js';
 import { mapLimit } from '../lib/concurrency.js';
-import { SCREENER_UNIVERSE } from '../config/constants.js';
+import { SCREENER_UNIVERSE, BARRIERS } from '../config/constants.js';
 import { AGENT_IDS } from '../agents/index.js';
 import { clamp } from '../lib/stats.js';
+import { loadCalibration } from './Caveats.js';
+import { buildSnapshot, diffSnapshots } from './PickChurn.js';
+import { savePickSnapshot, latestPickSnapshot } from '../data/store.js';
 
 const CACHE_TTL_MS = 15 * 60_000;
 const cache = new Map();
@@ -51,6 +54,51 @@ function scoreCandidate(d) {
   };
 }
 
+/**
+ * How long this pick is likely to be held.
+ *
+ * The barriers are set in ATR multiples, so a name whose ATR is twice the
+ * universe median covers the same barrier distance in roughly half the calendar
+ * time. Scaling the backtest's median hold by that ratio is crude, and the
+ * ratio is capped so one quiet or wild name cannot produce an absurd number —
+ * the distribution matters far more than the point estimate, which is why both
+ * are returned.
+ */
+export function expectedHold({ atrPercent, medianAtrPercent, holdingPeriod }) {
+  const maxDays = BARRIERS.maxHoldingDays;
+
+  if (!holdingPeriod?.medianDays) {
+    return {
+      typicalDays: null,
+      maxDays,
+      basis: `No measured holding periods yet — run \`npm run calibrate\` to populate them. Until then the only certainty is the ${maxDays}-day time barrier.`,
+    };
+  }
+
+  const scale = (atrPercent > 0 && medianAtrPercent > 0)
+    ? clamp(medianAtrPercent / atrPercent, 0.5, 2)
+    : 1;
+
+  const typicalDays = Math.min(maxDays, Math.round(holdingPeriod.medianDays * scale));
+  const stop = holdingPeriod.byBarrier?.STOP;
+  const time = holdingPeriod.byBarrier?.TIME;
+
+  return {
+    typicalDays,
+    maxDays,
+    medianDaysUnscaled: holdingPeriod.medianDays,
+    p90Days: holdingPeriod.p90Days,
+    volatilityScale: Number(scale.toFixed(2)),
+    byBarrier: holdingPeriod.byBarrier ?? null,
+    basis: [
+      `Median hold across ${BARRIERS.maxHoldingDays}-day backtested trades is ${holdingPeriod.medianDays} days`,
+      atrPercent ? `this name's ATR is ${atrPercent}% of price, scaling that to ~${typicalDays} days` : null,
+      stop?.count ? `${stop.sharePct}% of exits are stops, median ${stop.medianDays} days` : null,
+      time?.count ? `${time.sharePct}% run to the ${maxDays}-day time barrier` : null,
+    ].filter(Boolean).join('; ') + '.',
+  };
+}
+
 export async function screenUniverse({
   universe = SCREENER_UNIVERSE,
   activeAgentIds = AGENT_IDS,
@@ -59,8 +107,11 @@ export async function screenUniverse({
   limit = 10,
   concurrency = 4,
   force = false,
+  owner = null,
 } = {}) {
-  const key = `screen:${universe.length}:${activeAgentIds.length}:${new Date().toISOString().slice(0, 10)}`;
+  // Owner is part of the key: position sizing and the portfolio-heat vetoes are
+  // computed against the caller's own book, so one user's screen is not another's.
+  const key = `screen:${owner ?? 'anon'}:${universe.length}:${activeAgentIds.length}:${new Date().toISOString().slice(0, 10)}`;
   const hit = cache.get(key);
   if (!force && hit && Date.now() - hit.at < CACHE_TTL_MS) {
     return { ...hit.value, cached: true, cacheAgeSeconds: Math.round((Date.now() - hit.at) / 1000) };
@@ -73,10 +124,12 @@ export async function screenUniverse({
     const d = await runAnalysis({ ticker, activeAgentIds, marketContext: ctx, portfolio, performanceWeights });
     const stageP = d.agentBreakdown.find((a) => a.agentId === 'Weinstein_Stage_Agent')?.payload ?? {};
     const rsP = d.agentBreakdown.find((a) => a.agentId === 'Relative_Strength_Agent')?.payload ?? {};
+    const exitP = d.agentBreakdown.find((a) => a.agentId === 'Triple_Barrier_Exit_Agent')?.payload ?? {};
     const rank = scoreCandidate(d);
 
     return {
       ticker,
+      atrPercent: exitP.atr && d.price ? Number(((exitP.atr / d.price) * 100).toFixed(2)) : null,
       price: d.price,
       finalAction: d.finalAction,
       compositeScore: d.compositeScore,
@@ -104,6 +157,15 @@ export async function screenUniverse({
 
   const analysed = rows.filter((r) => r && !r.error);
   const errors = rows.filter((r) => r && r.error).map((r) => ({ ticker: r.item, error: r.error }));
+
+  // Holding period is attached to every analysed row, in place, before the
+  // lists are split — the watchlist filter identifies picks by reference.
+  const holdingPeriod = loadCalibration()?.strategyValidation?.holdingPeriod ?? null;
+  const atrs = analysed.map((r) => r.atrPercent).filter((x) => x > 0).sort((a, b) => a - b);
+  const medianAtrPercent = atrs.length ? atrs[Math.floor(atrs.length / 2)] : null;
+  for (const r of analysed) {
+    r.expectedHold = expectedHold({ atrPercent: r.atrPercent, medianAtrPercent, holdingPeriod });
+  }
 
   // A candidate must clear every hard veto — no exceptions for conviction.
   const buys = analysed
@@ -162,6 +224,21 @@ export async function screenUniverse({
     errors,
     cached: false,
   };
+
+  // Persist the run, then report what moved since the previous one. The read
+  // must happen before the write, or every run would compare against itself.
+  if (owner) {
+    const snapshot = buildSnapshot(owner, value);
+    try {
+      const previous = await latestPickSnapshot(owner);
+      value.churn = diffSnapshots(previous, snapshot);
+      await savePickSnapshot(snapshot);
+    } catch (err) {
+      // A screen is still useful without its history; never fail the whole run
+      // because the snapshot could not be stored.
+      value.churn = { unavailable: err.message };
+    }
+  }
 
   cache.set(key, { at: Date.now(), value });
   return value;
