@@ -11,7 +11,8 @@
     "seed": "node scripts/seed.js",
     "smoke": "node scripts/smoke.js",
     "test": "node --test scripts/*.test.js",
-    "calibrate": "node scripts/calibrate.js"
+    "calibrate": "node scripts/calibrate.js",
+    "verify:live": "node scripts/verify-live.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
